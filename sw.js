@@ -1,11 +1,31 @@
-// Offline support. Files are served from the cache first and refreshed from
-// the network in the background, so a new version shows on the next open.
-const CACHE = 'eyetest-v1';
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
+// Offline support.
+// Every release has its own cache, filled completely before it is used, so
+// the app never runs with a mix of old and new files. Change VERSION (and the
+// same value in js/version.js) with every release.
+const VERSION = '2.0.0';
+const CACHE = 'eyetest-' + VERSION;
+const FILES = [
+  './',
+  'index.html',
+  'manifest.webmanifest',
+  'icon-180.png',
+  'icon-512.png',
+  'css/app.css',
+  'js/acuity.js',
+  'js/app.js',
+  'js/glyphs.js',
+  'js/report.js',
+  'js/staircase.js',
+  'js/store.js',
+  'js/version.js'
+];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)));
-  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE)
+      .then((cache) => cache.addAll(FILES.map((file) => new Request(file, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -20,15 +40,8 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
   event.respondWith(
-    caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(request, { ignoreSearch: true });
-      const fresh = fetch(request)
-        .then((response) => {
-          if (response.ok) cache.put(request, response.clone());
-          return response;
-        })
-        .catch(() => cached);
-      return cached || fresh;
-    })
+    caches.open(CACHE)
+      .then((cache) => cache.match(request, { ignoreSearch: true }))
+      .then((cached) => cached || fetch(request))
   );
 });

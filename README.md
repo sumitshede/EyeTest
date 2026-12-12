@@ -1,17 +1,85 @@
 # Eye Test
 
-A one page web app for the iPad. It shows one big letter, number or symbol, so a parent can check what a child can read from a distance.
+A web app for the iPad to check at home, every day, how small a character a child can read, and to follow that over time.
 
-This is a home check, not a medical test. The sizes are not calibrated to an eye chart or to a viewing distance.
+This is a home check, not a medical test. It does not replace the eye doctor.
 
-## How to use
+## Screens
 
-- Bottom bar: `ABC`, `123` or `Symbols` picks the set.
-- Bottom two rows: tap a character to show it. The tapped key is not highlighted, so the child cannot read the answer off the keyboard.
-- Right side: drag the slider up for bigger and down for smaller. `+` and `−` change the size in small steps. The number above is the height of the character in screen points.
-- `Font` and `Background`: six quick colours or any custom colour.
-- Symbols: circle, square, triangle, star, heart, plus, four arrows, and the letter E open to four sides. With the E the child can point to the open side instead of naming a letter.
-- Set, character, size and colours are remembered on the device.
+| Screen | What it does |
+|---|---|
+| Daily test | The app picks random characters and sizes. The parent only taps Right or Wrong. Ends with the smallest size read per eye. |
+| Free mode | The parent picks the character (two rows of keys), the size (slider on the right) and the colours, and can score each showing. |
+| History | Trend chart per eye, list of all tests, Copy all history, Restore from text. |
+| Guide | The daily routine, how to read the result, when to see the eye doctor. |
+| Settings | Name of the child (optional), screen size, erase all results. |
+
+## Daily test
+
+Setup, remembered for the next day:
+
+- Eyes: Right, Left, Both. They are tested in this order.
+- Spectacles: on or off.
+- Characters: Letters, Numbers or E directions.
+- Distance from the screen to the eyes: 1, 2 or 3 m.
+
+The rule (`js/staircase.js`):
+
+1. It starts near 6/60. One showing per size, two sizes smaller after each right answer.
+2. The first wrong answer goes one size bigger. From there each size gets several showings.
+3. Letters and numbers: 2 right pass a size, 2 wrong fail it. E directions: 3 right pass, 2 wrong fail, because a guess is right 1 time in 4.
+4. A passed size goes one smaller, a failed size one bigger. The test ends when a passed size sits next to a failed one.
+5. The result is the smallest passed size.
+
+Details:
+
+- Letters are the ten of the standard eye charts: C D H K N O R S V Z. Numbers are 2 3 5 6 8 9. They are about equally hard to read.
+- The same character never comes twice in a row. A short blank separates two showings.
+- Undo takes the last answer back, also the last answer of an eye.
+- Stop keeps the eyes that are finished.
+- Always black on white.
+
+## Sizes and units
+
+- A 6/6 character is 5 minutes of arc high: 1.454 mm for every metre of distance (`js/acuity.js`).
+- logMAR 0.0 is 6/6. Each 0.1 is one line of an eye chart, 1.26 times bigger. Lower is better.
+- Sizes on the screen come from the screen size in Settings: iPad (132 points per inch), iPad mini (163), or measured with a bank card.
+- The smallest size shown is 7 screen points. At 1 m an iPad cannot go below 6/6, the result then reads "6/6 or better". 3 m reaches 6/3.
+- Letters and numbers are drawn in bold Helvetica or Arial, close to chart letters but not identical. The E is a true chart shape (5 by 5 grid).
+
+## The result text
+
+Copy for AI puts one text block on the clipboard: date, method, result per eye, change against the last test and the average of the last 7, every showing, and a note that tells the AI how to save and read it. Example:
+
+```
+EYE TEST RESULT
+Date: 2026-12-13 18:42 +05:30
+Test: daily test, automatic. Characters: Letters (C D H K N O R S V Z), black on white.
+Distance: 3 m. Spectacles: on. Screen size: iPad.
+
+Right eye: 6/9.5 (logMAR 0.2), characters 6.9 mm high, 7 right of 10.
+Left eye: 6/12 (logMAR 0.3), characters 8.7 mm high, 6 right of 9.
+
+Change:
+Right eye: same as the last test (2026-12-12), average of the last 5 tests 6/9.9 (logMAR 0.22).
+Left eye: 1 line worse than the last test (2026-12-12), average of the last 5 tests 6/10 (logMAR 0.24).
+
+Showings in the order shown (size as logMAR, character, R right or W wrong):
+Right eye: 1.0 K R, 0.8 O R, 0.6 H R, 0.4 D R, 0.2 Z R, 0.0 O W, 0.1 H W, 0.1 C W, 0.2 D R, 0.2 H R
+Left eye: ...
+
+Note for the AI: ...
+```
+
+A result is compared only with earlier daily tests of the same eye and the same spectacles setting.
+
+## Saved data and backup
+
+- Everything is saved only on the iPad (`localStorage`, key `eyetest.v2`). Nothing is sent anywhere.
+- Removing the app from the Home Screen or clearing the website data deletes the results.
+- Backup: History, Copy all history. The text ends with a backup part. Restore from text reads it back and never doubles a test.
+- Saved data that cannot be read is kept as a copy under `eyetest.v2.corrupt` and the app starts empty.
+- No name of a child is in the code. The optional name from Settings stays on the device and in the copied texts.
 
 ## Install on the iPad
 
@@ -19,17 +87,33 @@ This is a home check, not a medical test. The sizes are not calibrated to an eye
 2. Tap Share, then Add to Home Screen.
 3. Open it from the Home Screen icon. It runs full screen and works without internet after the first open.
 
+A new version is loaded in the background. The home screen then shows "New version ready. Tap to reload."
+
 ## Files
 
 | File | What it is |
 |---|---|
-| `index.html` | The whole app: layout, styles and code |
-| `sw.js` | Service worker for offline use |
-| `manifest.webmanifest` | Name, icon and full screen setting |
-| `icon-180.png`, `icon-512.png` | Home Screen icons |
+| `index.html` | The page with all screens. No inline code or styles (strict security policy). |
+| `css/app.css` | Styles |
+| `js/app.js` | The screens |
+| `js/acuity.js` | Vision maths: sizes, logMAR, 6/x |
+| `js/staircase.js` | The rule of the daily test |
+| `js/store.js` | Saved data: checks, upgrade from version 1, backup and restore |
+| `js/report.js` | The result texts |
+| `js/glyphs.js` | Characters, symbols and how they are drawn |
+| `js/version.js` | Version number |
+| `sw.js` | Service worker for offline use, one cache per version |
+| `manifest.webmanifest`, `icon-*.png` | Home Screen name and icons |
+| `tests/unit.test.mjs` | Unit tests of maths, rule, saved data and texts |
+| `tests/e2e.mjs` | Browser tests of every screen at four iPad sizes |
 
-## Change and test
+## Change, test, release
 
-- No build step. Edit `index.html` and reload.
-- Test on a PC: run `python -m http.server 8000` in this folder and open `http://localhost:8000`. The service worker needs `localhost` or HTTPS, a `file:` address runs without offline support.
-- After a change is published, the iPad shows it on the second open: the first open refreshes the offline copy in the background.
+No build step and no packages.
+
+- Try it on a PC: `python -m http.server 8000` in this folder, then open `http://localhost:8000`.
+- Unit tests: `node --test tests/unit.test.mjs`
+- Browser tests: `node tests/e2e.mjs` (needs Chrome or Edge, set `CHROME_PATH` if it is not found). Set `EYETEST_SHOTS` to a folder to get screenshots.
+- Release: put the same new version in `js/version.js`, `sw.js` and `package.json`, add any new file to the list in `sw.js`, run both test sets, then push. Two unit tests fail when a version or a file is forgotten.
+
+Needs iPadOS 15 or newer. The tests run in Chrome. Safari on the iPad is checked by hand.
