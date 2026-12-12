@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Eye Test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Eye Test">
+<meta name="theme-color" content="#1f2328">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+:root {
+  --panel: #1f2328;
+  --key: #30363d;
+  --key-text: #f0f3f6;
+  --accent: #2f81f7;
+}
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: 1fr auto;
+  background: var(--panel);
+  color: var(--key-text);
+  font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* The big character */
+#stage {
+  grid-column: 1;
+  grid-row: 1;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: #ffffff;
+}
+#stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Size slider on the right */
+#side {
+  grid-column: 2;
+  grid-row: 1;
+  width: calc(68px + env(safe-area-inset-right));
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top)) env(safe-area-inset-right) 4px 0;
+}
+#sizeValue {
+  font-size: 13px;
+  line-height: 1.2;
+  text-align: center;
+  opacity: 0.8;
+}
+#sizeValue b {
+  display: block;
+  font-size: 17px;
+}
+.step {
+  width: 48px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--key);
+  font-size: 26px;
+  line-height: 1;
+}
+.step:active {
+  background: var(--accent);
+}
+#track {
+  position: relative;
+  flex: 1;
+  width: 48px;
+  min-height: 60px;
+  border-radius: 24px;
+  background: var(--key);
+  touch-action: none;
+  cursor: pointer;
+  outline: none;
+}
+#fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 24px;
+  background: var(--accent);
+  opacity: 0.45;
+  pointer-events: none;
+}
+#thumb {
+  position: absolute;
+  left: 4px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+/* Bottom panel: set switch, colours and the two rows of keys */
+#panel {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+}
+#bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.group {
+  display: flex;
+  gap: 6px;
+}
+.pill {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: var(--key);
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pill[aria-pressed="true"] {
+  background: var(--accent);
+}
+.dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+}
+.row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+.key {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 84px;
+  height: 52px;
+  border-radius: 10px;
+  background: var(--key);
+  font-size: 24px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.key:active {
+  background: var(--accent);
+}
+.key svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+
+/* Colour chooser */
+#pop {
+  position: fixed;
+  z-index: 10;
+  padding: 12px;
+  border-radius: 14px;
+  background: #2b3138;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#pop[hidden] {
+  display: none;
+}
+#swatches {
+  display: flex;
+  gap: 10px;
+}
+.swatch {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+}
+#customRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 17px;
+}
+#custom {
+  width: 88px;
+  height: 40px;
+  padding: 0;
+  border: 2px solid #ffffff;
+  border-radius: 10px;
+  background: none;
+}
+</style>
+</head>
+<body>
+
+<div id="stage"><canvas id="canvas" role="img" aria-label="Test character"></canvas></div>
+
+<div id="side">
+  <div id="sizeValue">Size<b id="sizeNumber">0</b></div>
+  <button class="step" id="bigger" aria-label="Bigger">+</button>
+  <div id="track" role="slider" tabindex="0" aria-label="Font size" aria-orientation="vertical">
+    <div id="fill"></div>
+    <div id="thumb"></div>
+  </div>
+  <button class="step" id="smaller" aria-label="Smaller">&minus;</button>
+</div>
+
+<div id="panel">
+  <div id="bar">
+    <div class="group" id="sets">
+      <button class="pill" data-set="letters">ABC</button>
+      <button class="pill" data-set="numbers">123</button>
+      <button class="pill" data-set="symbols">Symbols</button>
+    </div>
+    <div class="group">
+      <button class="pill" id="fgButton" data-target="fg">Font <span class="dot" id="fgDot"></span></button>
+      <button class="pill" id="bgButton" data-target="bg">Background <span class="dot" id="bgDot"></span></button>
+    </div>
+  </div>
+  <div class="row" id="row1"></div>
+  <div class="row" id="row2"></div>
+</div>
+
+<div id="pop" hidden>
+  <div id="swatches"></div>
+  <label id="customRow">Custom <input type="color" id="custom"></label>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var STORE_KEY = 'eyetest';
+  var FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+  var MIN_SIZE = 4;
+  var SWATCHES = [
+    ['Black', '#000000'],
+    ['White', '#ffffff'],
+    ['Red', '#ff0000'],
+    ['Green', '#00c000'],
+    ['Blue', '#0000ff'],
+    ['Yellow', '#ffff00']
+  ];
+
+  // Five point star in a 100 by 100 box
+  function starPath() {
+    var d = '';
+    for (var i = 0; i < 10; i++) {
+      var radius = i % 2 === 0 ? 50 : 20;
+      var angle = (-90 + i * 36) * Math.PI / 180;
+      var x = 50 + radius * Math.cos(angle);
+      var y = 54.8 + radius * Math.sin(angle);
+      d += (i === 0 ? 'M' : 'L') + x.toFixed(2) + ' ' + y.toFixed(2);
+    }
+    return d + 'Z';
+  }
+
+  var ARROW = 'M50 0L96 46H66V100H34V46H4Z';
+  var LETTER_E = 'M0 0H100V20H20V40H100V60H20V80H100V100H0Z';
+
+  // Every symbol is a filled path in a 100 by 100 box, turned by rot degrees
+  var SYMBOLS = {
+    circle: { name: 'Circle', d: 'M50 0A50 50 0 1 1 50 100A50 50 0 1 1 50 0Z', rot: 0 },
+    square: { name: 'Square', d: 'M0 0H100V100H0Z', rot: 0 },
+    triangle: { name: 'Triangle', d: 'M50 5L100 95H0Z', rot: 0 },
+    star: { name: 'Star', d: starPath(), rot: 0 },
+    heart: { name: 'Heart', d: 'M50 94C20 70 2 52 2 31C2 15 14 5 28 5C38 5 46 10 50 19C54 10 62 5 72 5C86 5 98 15 98 31C98 52 80 70 50 94Z', rot: 0 },
+    plus: { name: 'Plus', d: 'M36 0H64V36H100V64H64V100H36V64H0V36H36Z', rot: 0 },
+    arrowUp: { name: 'Arrow up', d: ARROW, rot: 0 },
+    arrowRight: { name: 'Arrow right', d: ARROW, rot: 90 },
+    arrowDown: { name: 'Arrow down', d: ARROW, rot: 180 },
+    arrowLeft: { name: 'Arrow left', d: ARROW, rot: 270 },
+    eRight: { name: 'E open to the right', d: LETTER_E, rot: 0 },
+    eDown: { name: 'E open to the bottom', d: LETTER_E, rot: 90 },
+    eLeft: { name: 'E open to the left', d: LETTER_E, rot: 180 },
+    eUp: { name: 'E open to the top', d: LETTER_E, rot: 270 }
+  };
+
+  var SETS = {
+    letters: ['ABCDEFGHIJKLM'.split(''), 'NOPQRSTUVWXYZ'.split('')],
+    numbers: ['12345'.split(''), '67890'.split('')],
+    symbols: [
+      ['circle', 'square', 'triangle', 'star', 'heart', 'plus'],
+      ['arrowUp', 'arrowRight', 'arrowDown', 'arrowLeft', 'eRight', 'eDown', 'eLeft', 'eUp']
+    ]
+  };
+
+  var state = { set: 'letters', glyph: 'A', size: 120, fg: '#000000', bg: '#ffffff' };
+
+  var stage = document.getElementById('stage');
+  var canvas = document.getElementById('canvas');
+  var ctx = canvas.getContext('2d');
+  var track = document.getElementById('track');
+  var thumb = document.getElementById('thumb');
+  var fill = document.getElementById('fill');
+  var sizeNumber = document.getElementById('sizeNumber');
+  var pop = document.getElementById('pop');
+  var custom = document.getElementById('custom');
+  var popTarget = null;
+  var capRatio = 0.716;
+
+  function isColour(value) {
+    return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+  }
+
+  function glyphInSet(set, glyph) {
+    return SETS[set][0].indexOf(glyph) >= 0 || SETS[set][1].indexOf(glyph) >= 0;
+  }
+
+  function load() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+      if (SETS[saved.set]) state.set = saved.set;
+      if (typeof saved.glyph === 'string' && glyphInSet(state.set, saved.glyph)) state.glyph = saved.glyph;
+      else state.glyph = SETS[state.set][0][0];
+      if (typeof saved.size === 'number' && saved.size > 0) state.size = saved.size;
+      if (isColour(saved.fg)) state.fg = saved.fg;
+      if (isColour(saved.bg)) state.bg = saved.bg;
+    } catch (e) {
+      // Saved settings that cannot be read are ignored
+    }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    } catch (e) {
+      // Private mode or full storage: the app still works, it only forgets
+    }
+  }
+
+  // Height of a capital letter as a share of the font size, measured once
+  function measureCapRatio() {
+    ctx.font = 'bold 200px ' + FONT;
+    var metrics = ctx.measureText('H');
+    if (metrics.actualBoundingBoxAscent > 0) capRatio = metrics.actualBoundingBoxAscent / 200;
+  }
+
+  // Biggest letter height that still fits the stage, widest letter included
+  function maxSize() {
+    var rect = stage.getBoundingClientRect();
+    return Math.max(MIN_SIZE + 1, Math.min(rect.height * 0.9, rect.width * 0.9 / 1.4));
+  }
+
+  // The slider is exponential, so small sizes get the fine steps
+  function sizeToShare(size) {
+    return Math.log(size / MIN_SIZE) / Math.log(maxSize() / MIN_SIZE);
+  }
+
+  function shareToSize(share) {
+    return MIN_SIZE * Math.pow(maxSize() / MIN_SIZE, share);
+  }
+
+  function setSize(size) {
+    state.size = Math.min(maxSize(), Math.max(MIN_SIZE, size));
+    save();
+    render();
+  }
+
+  function draw() {
+    var rect = stage.getBoundingClientRect();
+    var ratio = window.devicePixelRatio || 1;
+    var width = Math.max(1, Math.round(rect.width * ratio));
+    var height = Math.max(1, Math.round(rect.height * ratio));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.fillStyle = state.bg;
+    ctx.fillRect(0, 0, rect.width, rect.height);
+    ctx.fillStyle = state.fg;
+
+    var size = state.size;
+    var centreX = rect.width / 2;
+    var centreY = rect.height / 2;
+    var symbol = SYMBOLS[state.glyph];
+
+    if (symbol) {
+      ctx.save();
+      ctx.translate(centreX, centreY);
+      ctx.rotate(symbol.rot * Math.PI / 180);
+      ctx.scale(size / 100, size / 100);
+      ctx.translate(-50, -50);
+      ctx.fill(new Path2D(symbol.d));
+      ctx.restore();
+      canvas.setAttribute('aria-label', symbol.name);
+    } else {
+      // size is the height of a capital letter, the same height a symbol gets
+      ctx.font = 'bold ' + (size / capRatio) + 'px ' + FONT;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      var metrics = ctx.measureText(state.glyph);
+      var x = centreX + (metrics.actualBoundingBoxLeft - metrics.actualBoundingBoxRight) / 2;
+      ctx.fillText(state.glyph, x, centreY + size / 2);
+      canvas.setAttribute('aria-label', state.glyph);
+    }
+  }
+
+  function renderSlider() {
+    var share = Math.min(1, Math.max(0, sizeToShare(state.size)));
+    var travel = track.clientHeight - thumb.offsetHeight - 8;
+    var bottom = 4 + share * Math.max(0, travel);
+    thumb.style.bottom = bottom + 'px';
+    fill.style.height = (bottom + thumb.offsetHeight + 4) + 'px';
+    sizeNumber.textContent = Math.round(state.size);
+    track.setAttribute('aria-valuemin', MIN_SIZE);
+    track.setAttribute('aria-valuemax', Math.round(maxSize()));
+    track.setAttribute('aria-valuenow', Math.round(state.size));
+  }
+
+  function renderColours() {
+    stage.style.background = state.bg;
+    document.getElementById('fgDot').style.background = state.fg;
+    document.getElementById('bgDot').style.background = state.bg;
+  }
+
+  function keyButton(glyph) {
+    var button = document.createElement('button');
+    button.className = 'key';
+    button.dataset.glyph = glyph;
+    var symbol = SYMBOLS[glyph];
+    if (symbol) {
+      button.setAttribute('aria-label', symbol.name);
+      button.innerHTML = '<svg viewBox="-8 -8 116 116" aria-hidden="true"><path d="' + symbol.d +
+        '" transform="rotate(' + symbol.rot + ' 50 50)"/></svg>';
+    } else {
+      button.textContent = glyph;
+    }
+    return button;
+  }
+
+  // The tapped key is deliberately not highlighted, so the child cannot
+  // read the answer off the keyboard
+  function renderKeys() {
+    var rows = SETS[state.set];
+    ['row1', 'row2'].forEach(function (id, index) {
+      var row = document.getElementById(id);
+      row.textContent = '';
+      rows[index].forEach(function (glyph) {
+        row.appendChild(keyButton(glyph));
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#sets .pill'), function (pill) {
+      pill.setAttribute('aria-pressed', pill.dataset.set === state.set ? 'true' : 'false');
+    });
+  }
+
+  function render() {
+    renderColours();
+    renderSlider();
+    draw();
+  }
+
+  // Character set switch
+  document.getElementById('sets').addEventListener('click', function (event) {
+    var pill = event.target.closest('.pill');
+    if (!pill || pill.dataset.set === state.set) return;
+    state.set = pill.dataset.set;
+    state.glyph = SETS[state.set][0][0];
+    save();
+    renderKeys();
+    render();
+  });
+
+  // The two rows of keys
+  function onKey(event) {
+    var key = event.target.closest('.key');
+    if (!key) return;
+    state.glyph = key.dataset.glyph;
+    save();
+    draw();
+  }
+  document.getElementById('row1').addEventListener('click', onKey);
+  document.getElementById('row2').addEventListener('click', onKey);
+
+  // Size slider: drag anywhere on the track, top is biggest
+  function sizeFromPointer(event) {
+    var rect = track.getBoundingClientRect();
+    var half = thumb.offsetHeight / 2 + 4;
+    var travel = rect.height - 2 * half;
+    var share = travel > 0 ? (rect.bottom - half - event.clientY) / travel : 0;
+    setSize(shareToSize(Math.min(1, Math.max(0, share))));
+  }
+  var dragging = false;
+  track.addEventListener('pointerdown', function (event) {
+    dragging = true;
+    if (track.setPointerCapture) track.setPointerCapture(event.pointerId);
+    sizeFromPointer(event);
+    event.preventDefault();
+  });
+  track.addEventListener('pointermove', function (event) {
+    if (dragging) sizeFromPointer(event);
+  });
+  function endDrag() {
+    dragging = false;
+  }
+  track.addEventListener('pointerup', endDrag);
+  track.addEventListener('pointercancel', endDrag);
+  track.addEventListener('keydown', function (event) {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowRight') setSize(state.size * 1.05);
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') setSize(state.size / 1.05);
+    else return;
+    event.preventDefault();
+  });
+  document.getElementById('bigger').addEventListener('click', function () {
+    setSize(Math.max(state.size + 1, state.size * 1.05));
+  });
+  document.getElementById('smaller').addEventListener('click', function () {
+    setSize(Math.min(state.size - 1, state.size / 1.05));
+  });
+
+  // Colour chooser, shared by Font and Background
+  var swatchBox = document.getElementById('swatches');
+  SWATCHES.forEach(function (entry) {
+    var swatch = document.createElement('button');
+    swatch.className = 'swatch';
+    swatch.setAttribute('aria-label', entry[0]);
+    swatch.dataset.colour = entry[1];
+    swatch.style.background = entry[1];
+    swatchBox.appendChild(swatch);
+  });
+
+  function setColour(colour) {
+    if (!popTarget || !isColour(colour)) return;
+    state[popTarget] = colour.toLowerCase();
+    save();
+    render();
+  }
+
+  function closePop() {
+    pop.hidden = true;
+    popTarget = null;
+  }
+
+  function openPop(button) {
+    popTarget = button.dataset.target;
+    custom.value = state[popTarget];
+    pop.hidden = false;
+    var rect = button.getBoundingClientRect();
+    var left = Math.min(rect.left, window.innerWidth - pop.offsetWidth - 8);
+    pop.style.left = Math.max(8, left) + 'px';
+    pop.style.top = Math.max(8, rect.top - pop.offsetHeight - 8) + 'px';
+  }
+
+  ['fgButton', 'bgButton'].forEach(function (id) {
+    var button = document.getElementById(id);
+    button.addEventListener('click', function () {
+      if (!pop.hidden && popTarget === button.dataset.target) closePop();
+      else openPop(button);
+    });
+  });
+  swatchBox.addEventListener('click', function (event) {
+    var swatch = event.target.closest('.swatch');
+    if (!swatch) return;
+    setColour(swatch.dataset.colour);
+    closePop();
+  });
+  custom.addEventListener('input', function () {
+    setColour(custom.value);
+  });
+  document.addEventListener('pointerdown', function (event) {
+    if (pop.hidden) return;
+    if (pop.contains(event.target) || event.target.closest('#fgButton, #bgButton')) return;
+    closePop();
+  });
+
+  // Keep the character centred and inside the stage when the iPad is turned
+  function onResize() {
+    var rect = stage.getBoundingClientRect();
+    // A stage with no size yet (app still opening) must not shrink the saved size
+    if (rect.width < 1 || rect.height < 1) return;
+    if (state.size > maxSize()) {
+      state.size = maxSize();
+      save();
+    }
+    closePop();
+    render();
+  }
+  if (window.ResizeObserver) new ResizeObserver(onResize).observe(stage);
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+
+  load();
+  measureCapRatio();
+  renderKeys();
+  onResize();
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(function () {
+      measureCapRatio();
+      render();
+    });
+  }
+
+  // Offline use after the first visit
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+})();
+</script>
+</body>
+</html>
