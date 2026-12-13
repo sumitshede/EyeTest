@@ -10,7 +10,14 @@ import { SYMBOLS, SETS, POOLS, glyphName, measureCapRatio, drawGlyph } from './g
 const $ = (id) => document.getElementById(id);
 
 const MIN_SIZE = 4;
+// The stage stays blank this long between two showings
 const BLANK_MS = 150;
+// Right and Wrong stay off this long after an answer, longer than a slow double tap
+const LOCK_MS = 500;
+// The button of a card stays off this long, so the tap that opened the card cannot press it
+const CARD_MS = 400;
+// store.js keeps at most this many showings of one free mode test
+const FREE_MAX_SHOWS = 500;
 const BLACK = '#000000';
 const WHITE = '#ffffff';
 const CARD_HEIGHT_MM = 53.98;
@@ -76,14 +83,17 @@ function localIso(date) {
 
 /* ---------- saved data ---------- */
 
-// localStorage, or a memory copy when the browser blocks it (private mode)
+// localStorage, or a memory copy when the browser blocks it (for example with
+// all cookies blocked). Only reading is tried here: a storage that is full
+// still holds the results and must be opened, not replaced by the memory copy.
+let storageBlocked = false;
 function browserStorage() {
   try {
     const storage = window.localStorage;
-    storage.setItem('eyetest.probe', '1');
-    storage.removeItem('eyetest.probe');
+    storage.getItem(store.STORE_KEY);
     return storage;
   } catch (e) {
+    storageBlocked = true;
     const memory = new Map();
     return {
       getItem: (key) => (memory.has(key) ? memory.get(key) : null),
@@ -98,10 +108,27 @@ const loaded = store.load(backend);
 const data = loaded.data;
 let saveTimer = null;
 
+// Returns false when the device refused to save, after telling the user
 function persist() {
   clearTimeout(saveTimer);
   saveTimer = null;
-  if (!store.save(backend, data)) toast('Could not save on this iPad. Use Copy all history to keep a backup.');
+  if (store.save(backend, data)) return true;
+  toast('Could not save on this iPad. Use Copy all history to keep a backup.');
+  return false;
+}
+
+// Puts a test into the saved results, or replaces the saved copy of the same test
+function saveSession(session) {
+  const at = data.sessions.findIndex((item) => item.id === session.id);
+  if (at < 0) data.sessions.push(session);
+  else data.sessions[at] = session;
+  store.sortSessions(data.sessions);
+  return persist();
+}
+
+function removeSession(id) {
+  data.sessions = data.sessions.filter((item) => item.id !== id);
+  return persist();
 }
 
 // For values that change many times a second, like the size slider
@@ -118,6 +145,22 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') flush();
 });
 
+// The app open a second time (another tab) saved something: take its results
+// and settings over, so that the next save here does not overwrite them
+window.addEventListener('storage', (event) => {
+  if (event.key !== store.STORE_KEY || typeof event.newValue !== 'string') return;
+  let fresh;
+  try {
+    fresh = store.sanitize(JSON.parse(event.newValue));
+  } catch (e) {
+    return;
+  }
+  data.sessions = fresh.sessions;
+  data.settings = fresh.settings;
+  if (current !== 'free') data.free = fresh.free;
+  if (['home', 'setup', 'history', 'settings'].includes(current) && $('dialog').hidden) enter[current]();
+});
+
 /* ---------- messages and questions ---------- */
 
 let toastTimer = null;
@@ -130,19 +173,29 @@ function toast(text) {
 }
 
 // A question with Cancel and one action. Resolves to true for the action.
+// The focus moves to Cancel, so a key press cannot reach a button behind the
+// question. Escape cancels.
 function ask(text, action) {
   return new Promise((resolve) => {
+    const before = document.activeElement;
+    const onKey = (event) => {
+      if (event.key === 'Escape') close(false);
+    };
     const close = (value) => {
       $('dialog').hidden = true;
       $('dialogYes').onclick = null;
       $('dialogNo').onclick = null;
+      document.removeEventListener('keydown', onKey);
+      if (before && before !== document.body && typeof before.focus === 'function') before.focus();
       resolve(value);
     };
     $('dialogText').textContent = text;
     $('dialogYes').textContent = action;
     $('dialogYes').onclick = () => close(true);
     $('dialogNo').onclick = () => close(false);
+    document.addEventListener('keydown', onKey);
     $('dialog').hidden = false;
+    $('dialogNo').focus();
   });
 }
 
@@ -247,6 +300,15 @@ enter.home = function () {
   $('homeLast').textContent = last
     ? 'Last daily test: ' + report.day(last.startedAt) + ', ' + report.summaryLine(last) + '.'
     : 'No daily test yet. Read the Guide once, then start the Daily test.';
+  // navigator.standalone exists only in Safari on iPhone and iPad. false means
+  // a Safari tab, where Safari may clear the saved results after a week.
+  const notice = storageBlocked
+    ? 'Results cannot be saved: this browser blocks storage for websites. Copy each result right after the test.'
+    : navigator.standalone === false
+      ? 'Opened in Safari. Safari can delete saved results after 7 days without a visit. Tap Share, then Add to Home Screen, and test from that icon.'
+      : '';
+  $('homeNotice').textContent = notice;
+  $('homeNotice').hidden = !notice;
 };
 
 /* ---------- daily test: setup ---------- */
@@ -305,8 +367,11 @@ $('setupStart').addEventListener('click', startDaily);
 // auto.run.answers is the whole truth of a run. The position, the next size
 // and the result all follow from it through evaluate().
 let auto = null;
+let stageBlank = false;
 let answerLock = false;
 let blankTimer = null;
+let lockTimer = null;
+let cardTimer = null;
 let showCount = 0;
 
 function startDaily() {
@@ -346,12 +411,16 @@ function showCard() {
     $('cardStart').textContent = 'Start';
   }
   $('cardUndo').hidden = !finished;
+  $('cardStart').disabled = true;
+  clearTimeout(cardTimer);
+  cardTimer = setTimeout(() => { $('cardStart').disabled = false; }, CARD_MS);
   $('testCard').hidden = false;
   renderTest();
 }
 
-// Moves a finished run into the session
-function commitRun() {
+// Puts a finished run into the session and saves the session at once, so a
+// finished eye survives when the iPad closes the app before the test ends
+function saveFinishedRun() {
   const run = auto.run;
   const session = auto.session;
   const result = run.finished;
@@ -371,8 +440,15 @@ function commitRun() {
       correct: answer.correct
     }))
   });
-  auto.run = null;
-  auto.eyeAt++;
+  saveSession(session);
+}
+
+// Undo on the card: the run that was just saved is open again
+function unsaveFinishedRun() {
+  const session = auto.session;
+  session.runs.pop();
+  if (session.runs.length) saveSession(session);
+  else removeSession(session.id);
 }
 
 function startRun() {
@@ -403,32 +479,43 @@ function present() {
   if (position.done) {
     run.current = null;
     run.finished = position.result;
+    saveFinishedRun();
     showCard();
     return;
   }
-  const previous = run.answers.length ? run.answers[run.answers.length - 1].glyph : null;
-  run.current = { index: position.index, glyph: pickGlyph(POOLS[auto.session.charset], previous) };
+  // Only the letters avoid a repeat. With 4 directions or 6 numbers a child
+  // who knows that nothing repeats could rule one out and guess better.
+  const pool = POOLS[auto.session.charset];
+  const previous = pool.length > 6 && run.answers.length ? run.answers[run.answers.length - 1].glyph : null;
+  run.current = { index: position.index, glyph: pickGlyph(pool, previous) };
   blankThenShow();
 }
 
-// A short blank between two showings, so a change is always noticed and a
-// double tap cannot answer the next character by accident
+// A short blank between two showings, so a change is always noticed. Right and
+// Wrong stay off a little longer, so a double tap cannot answer the next
+// character by accident.
 function blankThenShow() {
+  stageBlank = true;
   answerLock = true;
   renderTest();
   clearTimeout(blankTimer);
+  clearTimeout(lockTimer);
   blankTimer = setTimeout(() => {
-    answerLock = false;
+    stageBlank = false;
     showCount++;
     renderTest();
   }, BLANK_MS);
+  lockTimer = setTimeout(() => {
+    answerLock = false;
+    renderTest();
+  }, LOCK_MS);
 }
 
 function renderTest() {
   if (!auto) return;
   const canvas = $('testCanvas');
   const run = auto.run;
-  const shown = run && run.current && !answerLock ? run.current : null;
+  const shown = run && run.current && !stageBlank ? run.current : null;
   if (shown) {
     const level = run.levels[shown.index];
     const sizePx = heightMm(level, auto.session.distanceM) * auto.session.screen.pxPerMm;
@@ -444,17 +531,17 @@ function renderTest() {
   const eye = run ? run.eye : auto.eyes[auto.eyeAt];
   const place = auto.eyes.length > 1 ? ' (' + (auto.eyes.indexOf(eye) + 1) + ' of ' + auto.eyes.length + ')' : '';
   $('testEye').textContent = eye ? report.eyeName(eye) + place : '';
-  $('testShown').textContent = run && run.current
-    ? 'Showing ' + (run.answers.length + 1) + ': ' + glyphName(run.current.glyph)
-    : '';
-  $('answerRight').disabled = !shown;
-  $('answerWrong').disabled = !shown;
+  // The bar never names the character: at 1 m and 2 m this text is bigger
+  // than the smallest test characters and the child could read the answer
+  $('testShown').textContent = run && run.current ? 'Showing ' + (run.answers.length + 1) : '';
+  $('answerRight').disabled = !shown || answerLock;
+  $('answerWrong').disabled = !shown || answerLock;
   $('testUndo').disabled = !(run && run.answers.length && !run.finished);
 }
 
 function answer(correct) {
   const run = auto && auto.run;
-  if (!run || !run.current || answerLock) return;
+  if (!run || !run.current || stageBlank || answerLock || !$('dialog').hidden) return;
   run.answers.push({ index: run.current.index, glyph: run.current.glyph, correct });
   run.current = null;
   present();
@@ -463,7 +550,8 @@ function answer(correct) {
 // Takes the last answer back and shows that character again
 function undoAnswer() {
   const run = auto && auto.run;
-  if (!run || !run.answers.length || answerLock) return;
+  if (!run || !run.answers.length || stageBlank) return;
+  if (run.finished) unsaveFinishedRun();
   const last = run.answers.pop();
   run.finished = null;
   run.current = { index: last.index, glyph: last.glyph };
@@ -471,10 +559,13 @@ function undoAnswer() {
   blankThenShow();
 }
 
+// Every finished eye is saved already. This only closes the test.
 function finishDaily() {
   clearTimeout(blankTimer);
+  clearTimeout(lockTimer);
+  clearTimeout(cardTimer);
+  stageBlank = false;
   answerLock = false;
-  if (auto.run && auto.run.finished) commitRun();
   const session = auto.session;
   auto = null;
   $('testCard').hidden = true;
@@ -482,15 +573,14 @@ function finishDaily() {
     show('home');
     return;
   }
-  data.sessions.push(session);
-  persist();
   openSummary(session.id, 'home');
 }
 
 $('cardStart').addEventListener('click', () => {
   if (!auto) return;
   if (auto.run && auto.run.finished) {
-    commitRun();
+    auto.run = null;
+    auto.eyeAt++;
     if (auto.eyeAt >= auto.eyes.length) {
       finishDaily();
       return;
@@ -764,6 +854,10 @@ document.addEventListener('pointerdown', (event) => {
 // next character is tapped.
 function freeScore(correct) {
   if (freeRun.blank) return;
+  if (freeRun.shows.length >= FREE_MAX_SHOWS) {
+    toast('This test is full. Tap Finish to save it, then start a new one.');
+    return;
+  }
   const free = data.free;
   const settings = data.settings;
   const sizeMm = free.size / settings.screen.pxPerMm;
@@ -813,8 +907,7 @@ function freeFinish() {
     shows: freeRun.shows
   };
   freeRun = { startedAt: localIso(new Date()), shows: [], blank: false };
-  data.sessions.push(session);
-  persist();
+  saveSession(session);
   openSummary(session.id, 'home');
 }
 
@@ -912,8 +1005,7 @@ enter.history = function () {
     remove.addEventListener('click', async () => {
       const yes = await ask('Delete the test of ' + report.when(session.startedAt).slice(0, 16) + '? This cannot be undone.', 'Delete');
       if (!yes) return;
-      data.sessions = data.sessions.filter((item) => item.id !== session.id);
-      persist();
+      removeSession(session.id);
       enter.history();
     });
     const about = (session.mode === 'auto' ? 'Daily test' : 'Free mode') + ', ' + session.distanceM + ' m, spectacles ' +
@@ -947,9 +1039,10 @@ $('restoreApply').addEventListener('click', () => {
     return;
   }
   const added = store.mergeSessions(data, sessions);
-  persist();
+  const saved = persist();
   enter.history();
-  toast(added ? added + (added === 1 ? ' test restored.' : ' tests restored.') : 'All tests in this text are already here.');
+  // A failed save has told the user already. Saying "restored" would hide that.
+  if (saved) toast(added ? added + (added === 1 ? ' test restored.' : ' tests restored.') : 'All tests in this text are already here.');
 });
 
 /* ---------- settings ---------- */
@@ -984,8 +1077,7 @@ $('eraseAll').addEventListener('click', async () => {
   const yes = await ask('Erase all ' + data.sessions.length + ' results on this iPad? This cannot be undone. Use Copy all history first to keep a backup.', 'Erase');
   if (!yes) return;
   data.sessions = [];
-  persist();
-  toast('All results erased.');
+  if (persist()) toast('All results erased.');
 });
 
 /* ---------- screen size with a bank card ---------- */
@@ -1019,9 +1111,9 @@ $('calSave').addEventListener('click', () => {
     return;
   }
   data.settings.screen = { pxPerMm, source: 'card' };
-  persist();
+  const saved = persist();
   show('settings');
-  toast('Screen size saved.');
+  if (saved) toast('Screen size saved.');
 });
 
 /* ---------- start ---------- */
@@ -1039,6 +1131,10 @@ if (window.ResizeObserver) {
 window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', onResize);
 
+// Safari ignores the no-zoom wish of the page. A pinch would draw every
+// character bigger than calculated, so the pinch gesture is refused.
+document.addEventListener('gesturestart', (event) => event.preventDefault());
+
 if (document.fonts && document.fonts.ready) {
   document.fonts.ready.then(() => {
     capRatio = measureCapRatio(document.createElement('canvas').getContext('2d'));
@@ -1055,7 +1151,13 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 // Offline use after the first visit, and a notice when a new version arrived
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   const hadWorker = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js').then((registration) => {
+    // A Home Screen app can stay open in the background for days, so the
+    // check for a new version also runs each time it comes back to the front
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') registration.update().catch(() => {});
+    });
+  }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (hadWorker) $('updateBanner').hidden = false;
   });

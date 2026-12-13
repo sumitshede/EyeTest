@@ -65,11 +65,13 @@ export function resultLong(result) {
 }
 
 // Compares one eye of a daily test with the earlier daily tests of that eye
-// done with the same spectacles setting.
+// done the same way: same distance, same characters, same spectacles setting.
+// Other tests measure against another smallest size or another guess chance.
 export function compareRun(run, session, earlier) {
   const before = [];
   for (const other of earlier) {
     if (other.mode !== 'auto' || other.glasses !== session.glasses) continue;
+    if (other.distanceM !== session.distanceM || other.charset !== session.charset) continue;
     for (const otherRun of other.runs) {
       if (otherRun.eye === run.eye && otherRun.result.logMAR !== null) {
         before.push({ date: day(other.startedAt), logMAR: otherRun.result.logMAR });
@@ -93,7 +95,7 @@ function linesText(lines) {
 }
 
 export function changeText(comparison) {
-  if (!comparison.last) return 'first result for this eye with this spectacles setting';
+  if (!comparison.last) return 'first result for this eye with the same distance, characters and spectacles setting';
   let text = linesText(comparison.last.lines) + ' the last test (' + comparison.last.date + ')';
   if (comparison.average.count > 1) {
     text += ', average of the last ' + comparison.average.count + ' tests ' + snellen(comparison.average.logMAR) +

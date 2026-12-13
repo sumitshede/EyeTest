@@ -125,11 +125,16 @@ async function box(selector) {
   return js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' });
     const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })()`);
 }
-async function click(selector, pause = 60) {
+async function tap(selector, pause = 60) {
   const target = await box(selector);
   if (!target || target.width < 1 || target.height < 1) throw new Error('Nothing visible to click: ' + selector);
   await clickAt(target.x, target.y);
   await sleep(pause);
+}
+// Like a person: waits until the button can be pressed (some are off for a moment)
+async function click(selector, pause = 60) {
+  await waitFor(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); return !!e && !e.disabled; })()`);
+  await tap(selector, pause);
 }
 async function waitFor(expression, timeout = 4000) {
   const end = Date.now() + timeout;
@@ -218,7 +223,7 @@ async function testState(lastShow) {
     if (current !== 'view-test') return { screen: current.replace('view-', '') };
     if (!document.getElementById('testCard').hidden) return { card: document.getElementById('cardTitle').textContent, button: document.getElementById('cardStart').textContent, undo: !document.getElementById('cardUndo').hidden };
     const c = document.getElementById('testCanvas');
-    if (c.dataset.glyph && c.dataset.show !== ${JSON.stringify(String(lastShow))}) return { glyph: c.dataset.glyph, logmar: Number(c.dataset.logmar), sizePx: Number(c.dataset.sizePx), show: c.dataset.show, eye: document.getElementById('testEye').textContent, label: document.getElementById('testShown').textContent };
+    if (c.dataset.glyph && c.dataset.show !== ${JSON.stringify(String(lastShow))} && !document.getElementById('answerRight').disabled) return { glyph: c.dataset.glyph, logmar: Number(c.dataset.logmar), sizePx: Number(c.dataset.sizePx), show: c.dataset.show, eye: document.getElementById('testEye').textContent, label: document.getElementById('testShown').textContent };
     return null; })()`);
 }
 
@@ -275,6 +280,7 @@ async function main() {
   check('home: opens on the home screen', (await view()) === 'home');
   check('home: shows the version', /^\d+\.\d+\.\d+$/.test(await text('#version')));
   check('home: says that no test was done yet', (await text('#homeLast')).startsWith('No daily test yet'));
+  check('home: no warning when results can be saved', await js('homeNotice.hidden'));
   check('home: five menu buttons', (await js(`document.querySelectorAll('#view-home .menu .big').length`)) === 5);
   await layout('home 1024x768', 1024, 768);
   await shot('home');
@@ -378,7 +384,7 @@ async function main() {
   k = await ink('canvas');
   check('free score: after a score the stage is blank and the count is 1 of 1', k.empty && (await text('#freeCount')) === '1 right of 1');
   check('free score: no second score for the same showing', (await js('freeRight.disabled && freeWrong.disabled')));
-  await click('#freeRight');
+  await tap('#freeRight');
   check('free score: a tap on the disabled button changes nothing', (await text('#freeCount')) === '1 right of 1');
   await click('#freeEye');
   check('free score: the eye button steps to Right eye', (await text('#freeEye')) === 'Right eye');
@@ -433,7 +439,8 @@ async function main() {
   const expectPx = (logmar, distance, perMm) => distance * 1000 * Math.tan((5 / 60) * Math.PI / 180) * Math.pow(10, logmar) * (perMm || pxPerMm);
   check('daily: the first size is 6/60 for 3 m', state.logmar === 1 && near(state.sizePx, expectPx(1, 3), 0.01) && near(k.h, expectPx(1, 3), expectPx(1, 3) * 0.05 + 2), JSON.stringify([state, k.h]));
   check('daily: black on white, centred', k.fg.join() === '0,0,0' && k.bg.join() === '255,255,255' && near(k.cx, k.stageW / 2, 3) && near(k.cy, k.stageH / 2, 4));
-  check('daily: the bar tells the parent what is shown', state.eye === 'Right eye (1 of 2)' && state.label === 'Showing 1: ' + state.glyph, JSON.stringify(state));
+  check('daily: the bar names the eye and counts the showings', state.eye === 'Right eye (1 of 2)' && state.label === 'Showing 1', JSON.stringify(state));
+  check('daily: the bar never names the character, so the child cannot read the answer there', !(await text('.testbar')).includes(': ') && (await text('#testShown')) === 'Showing 1', await text('.testbar'));
   check('daily: uses only the ten chart letters', 'CDHKNORSVZ'.includes(state.glyph));
   await layout('daily test 1024x768', 1024, 768);
   await shot('daily-test');
@@ -443,12 +450,21 @@ async function main() {
   await clickAt(twice.x, twice.y);
   await clickAt(twice.x, twice.y);
   let second = await testState(state.show);
-  check('daily: a double tap counts as one answer', second.label.startsWith('Showing 2:') && second.logmar === 0.8, JSON.stringify(second));
+  check('daily: a double tap counts as one answer', second.label === 'Showing 2' && second.logmar === 0.8, JSON.stringify(second));
   check('daily: the next character is a different one', second.glyph !== state.glyph);
   // Undo returns to the first showing with the same character
   await click('#testUndo');
   let again = await testState(second.show);
-  check('daily: Undo shows the same character and size again', again.glyph === state.glyph && again.logmar === 1 && again.label.startsWith('Showing 1:'), JSON.stringify(again));
+  check('daily: Undo shows the same character and size again', again.glyph === state.glyph && again.logmar === 1 && again.label === 'Showing 1', JSON.stringify(again));
+  // A slow double tap, 250 ms apart, must not score the next character either
+  await clickAt(twice.x, twice.y);
+  await sleep(250);
+  await clickAt(twice.x, twice.y);
+  const slow = await testState(again.show);
+  check('daily: a slow double tap counts as one answer too', slow.label === 'Showing 2' && slow.logmar === 0.8, JSON.stringify(slow));
+  await click('#testUndo');
+  again = await testState(slow.show);
+  check('daily: Undo works after the slow double tap', again.glyph === state.glyph && again.label === 'Showing 1', JSON.stringify(again));
 
   // The child reads the right eye down to 0.2 and the left eye down to 0.4
   const limits = { R: 0.2, L: 0.4 };
@@ -463,7 +479,7 @@ async function main() {
   let cards = await js(`[...document.querySelectorAll('#summaryCards .result')].map((c) => [...c.children].map((e) => e.textContent))`);
   check('daily: result of the right eye is 6/9.5', cards[0][0] === 'Right eye' && cards[0][1] === '6/9.5' && cards[0][2].startsWith('logMAR 0.2, characters 6.9 mm high'), JSON.stringify(cards[0]));
   check('daily: result of the left eye is 6/15', cards[1][0] === 'Left eye' && cards[1][1] === '6/15' && cards[1][2].startsWith('logMAR 0.4, characters 11.0 mm high'), JSON.stringify(cards[1]));
-  check('daily: first test says so', cards[0][3] === 'First result for this eye with this spectacles setting');
+  check('daily: first test says so', cards[0][3] === 'First result for this eye with the same distance, characters and spectacles setting');
   report = await value('#summaryText');
   check('daily: the text for the AI is complete', report.startsWith('EYE TEST RESULT\nDate: ') && report.includes('Test: daily test, automatic. Characters: Letters (C D H K N O R S V Z), black on white.') && report.includes('Distance: 3 m. Spectacles: on. Screen size: iPad size assumed, not confirmed in Settings.') && report.includes('Right eye: 6/9.5 (logMAR 0.2), characters 6.9 mm high, ') && report.includes('Left eye: 6/15 (logMAR 0.4), characters 11.0 mm high, ') && report.includes('Note for the AI:') && !report.includes('Child:'), report);
   const lineOf = (eye) => report.split('\n').find((line) => line.startsWith(eye + ': 1.0 '));
@@ -504,16 +520,18 @@ async function main() {
   }
   check('daily: numbers use the six chart numbers', numbersShown.length > 3 && numbersShown.every((glyph) => '235689'.includes(glyph)), numbersShown.join());
   check('daily: the last card says Test finished and offers Undo', state.card === 'Test finished' && state.button === 'Show result' && state.undo);
+  const withEye = (await stored()).sessions.length;
   await click('#cardUndo');
   state = await testState(last);
-  check('daily: Undo on the card reopens the last showing', !!state.glyph && state.label.startsWith('Showing ' + count + ':') && '235689'.includes(state.glyph), JSON.stringify(state));
+  check('daily: Undo on the card reopens the last showing', !!state.glyph && state.label === 'Showing ' + count && '235689'.includes(state.glyph), JSON.stringify(state));
+  check('daily: Undo on the card takes the saved eye back', (await stored()).sessions.length === withEye - 1, String(withEye));
   await click(state.logmar >= 0.5 - 1e-9 ? '#answerRight' : '#answerWrong', 20);
   state = await testState(state.show);
   await click('#cardStart');
   cards = await js(`[...document.querySelectorAll('#summaryCards .result')].map((c) => [...c.children].map((e) => e.textContent))`);
   report = await value('#summaryText');
   check('daily: both eyes, numbers, 2 m, spectacles off', (await view()) === 'summary' && cards.length === 1 && cards[0][0] === 'Both eyes' && cards[0][1] === '6/19' && report.includes('Characters: Numbers (2 3 5 6 8 9)') && report.includes('Distance: 2 m. Spectacles: off.'), JSON.stringify(cards) + report);
-  check('daily: spectacles off is not compared with spectacles on', cards[0][3] === 'First result for this eye with this spectacles setting');
+  check('daily: spectacles off is not compared with spectacles on', cards[0][3] === 'First result for this eye with the same distance, characters and spectacles setting');
   await click('#summaryDone');
 
   /* Daily test: E directions at 1 m, a child who reads everything */
@@ -525,7 +543,7 @@ async function main() {
   check('daily E: the E is a square of the chart size', near(k.w, state.sizePx, 2) && near(k.h, state.sizePx, 2) && near(state.sizePx, expectPx(1, 1), 0.01), JSON.stringify([k.w, k.h, state.sizePx]));
   const half = await weight('testCanvas');
   const open = { eRight: half.L > half.R, eLeft: half.R > half.L, eDown: half.T > half.B, eUp: half.B > half.T }[state.glyph];
-  check('daily E: the E opens to the side the bar names', open && state.label === 'Showing 1: ' + { eRight: 'E open right', eLeft: 'E open left', eDown: 'E open down', eUp: 'E open up' }[state.glyph], state.label);
+  check('daily E: the E opens to the side its name says', open && state.label === 'Showing 1', state.glyph + ' ' + JSON.stringify(half));
   played = await playDaily(() => true);
   cards = await js(`[...document.querySelectorAll('#summaryCards .result')].map((c) => [...c.children].map((e) => e.textContent))`);
   report = await value('#summaryText');
@@ -553,6 +571,12 @@ async function main() {
   await click('#testStop');
   check('daily stop: asks first', await js(`!dialog.hidden && dialogText.textContent.startsWith('Stop the test?')`));
   await layout('question 1024x768', 1024, 768);
+  check('daily stop: the question takes the focus', (await js('document.activeElement.id')) === 'dialogNo');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await sleep(60);
+  check('daily stop: Escape closes the question and scores nothing', (await js('dialog.hidden')) && (await view()) === 'test' && (await text('#testShown')) === 'Showing 1');
+  await click('#testStop');
   await click('#dialogNo');
   check('daily stop: Cancel continues the test', (await view()) === 'test' && (await js('dialog.hidden')) && !!(await js('testCanvas.dataset.glyph')));
   await click('#testStop');
@@ -572,6 +596,27 @@ async function main() {
     await click(state.logmar >= 0.3 - 1e-9 ? '#answerRight' : '#answerWrong', 20);
   }
   check('daily: the card between the eyes names the next eye and what to cover', (await text('#cardText')).startsWith('Right eye finished. Cover the RIGHT eye'), await text('#cardText'));
+  check('daily: a finished eye is saved at once', (await stored()).sessions.length === sessionsBefore + 1 && (await stored()).sessions.slice(-1)[0].runs.length === 1);
+  await click('#cardStart');
+  state = await testState(last);
+  await click('#answerRight', 20);
+  await reload();
+  check('daily: a finished eye survives when the app is closed in the middle of the test', (await view()) === 'home' && (await stored()).sessions.length === sessionsBefore + 1 && (await text('#homeLast')).endsWith('Right eye 6/12.'), await text('#homeLast'));
+  await js(`(() => { const all = JSON.parse(localStorage.getItem('eyetest.v2')); all.sessions.pop(); localStorage.setItem('eyetest.v2', JSON.stringify(all)); })()`);
+  await reload();
+  await setup({ eyes: ['R', 'L'], charset: 'letters', distance: 3 });
+  await click('#setupStart');
+  last = -1;
+  for (;;) {
+    state = await testState(last);
+    if (state.card && state.card === 'Left eye') break;
+    if (state.card) {
+      await click('#cardStart');
+      continue;
+    }
+    last = state.show;
+    await click(state.logmar >= 0.3 - 1e-9 ? '#answerRight' : '#answerWrong', 20);
+  }
   await click('#testStop');
   await click('#dialogYes');
   cards = await js(`[...document.querySelectorAll('#summaryCards .result')].map((c) => [...c.children].map((e) => e.textContent))`);
@@ -674,7 +719,13 @@ async function main() {
     await click('#screenChips [data-screen="card"]');
     await layout('measure ' + width + 'x' + height, width, height);
     await setup({ eyes: ['R'], charset: 'letters', distance: 3 });
-    await click('#setupStart');
+    const startAt = await box('#setupStart');
+    await clickAt(startAt.x, startAt.y);
+    await sleep(250);
+    await clickAt(startAt.x, startAt.y);
+    await sleep(300);
+    state = await testState(-1);
+    check('daily ' + width + 'x' + height + ': a double tap on Start does not skip the card', state.card === 'Right eye', JSON.stringify(state));
     await layout('daily card ' + width + 'x' + height, width, height);
     await click('#cardStart');
     state = await testState(-1);
@@ -698,6 +749,44 @@ async function main() {
   check('damaged data: a copy is kept', (await js(`localStorage.getItem('eyetest.v2.corrupt')`)) === '{"sessions": [oops');
   await js(`(() => { localStorage.setItem('eyetest.v2', ${JSON.stringify(keep)}); localStorage.removeItem('eyetest.v2.corrupt'); })()`);
   await reload();
+
+  /* The app open a second time: its saves are taken over, not overwritten */
+  await home();
+  await js(`(() => { const all = JSON.parse(localStorage.getItem('eyetest.v2')); all.sessions = [];
+    window.dispatchEvent(new StorageEvent('storage', { key: 'eyetest.v2', newValue: JSON.stringify(all) })); })()`);
+  check('second tab: its change shows up here', (await text('#homeLast')).startsWith('No daily test yet'), await text('#homeLast'));
+  await go('setup');
+  await click('#setupGlasses [data-glasses="off"]');
+  check('second tab: the next save here does not bring the old results back', (await stored()).sessions.length === 0);
+  await js(`localStorage.setItem('eyetest.v2', ${JSON.stringify(keep)})`);
+  await reload();
+  check('second tab: test data is back', (await stored()).sessions.length > 0);
+
+  /* Storage that refuses to save */
+  await js(`Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }`);
+  await go('settings');
+  await click('#screenChips [data-screen="card"]');
+  await click('#calSave');
+  check('full storage: no "saved" message when the save failed', (await toastText()).startsWith('Could not save'), await toastText());
+  await go('history');
+  await click('#restoreOpen');
+  await js(`(() => { restoreText.value = ${JSON.stringify(backup)}; })()`);
+  await click('#restoreApply');
+  check('full storage: no "restored" message when the save failed', (await toastText()).startsWith('Could not save'), await toastText());
+  await reload();
+  check('full storage: the results saved before are still there', (await text('#homeLast')).startsWith('Last daily test:') && (await js(`localStorage.getItem('eyetest.v2')`)) === keep);
+
+  /* Storage that is blocked, as Safari does with all cookies blocked */
+  const blocker = await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } });` });
+  await reload();
+  check('blocked storage: the app opens and says that results cannot be saved', (await view()) === 'home' && !(await js('homeNotice.hidden')) && (await text('#homeNotice')).startsWith('Results cannot be saved'), await text('#homeNotice'));
+  await layout('home with warning 1024x768', 1024, 768);
+  await go('free');
+  k = await ink('canvas');
+  check('blocked storage: free mode still draws', !k.empty);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: blocker.result.identifier });
+  await reload();
+  check('blocked storage: after unblocking the results are back', (await js('homeNotice.hidden')) && (await text('#homeLast')).startsWith('Last daily test:'));
 
   /* Offline */
   check('offline: the service worker is active', (await js(`navigator.serviceWorker.ready.then((r) => !!r.active)`)) === true);

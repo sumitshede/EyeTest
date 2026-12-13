@@ -32,7 +32,8 @@ body {
   -webkit-user-select: none;
   user-select: none;
   -webkit-text-size-adjust: 100%;
-  touch-action: manipulation;
+  /* Scrolling only. A pinch would draw the characters bigger than calculated. */
+  touch-action: pan-x pan-y;
 }
 [hidden] {
   display: none !important;
@@ -74,6 +75,12 @@ p {
 }
 .small {
   font-size: 14px;
+}
+.notice {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--bad);
+  border-radius: 12px;
 }
 
 /* A view fills the screen. Only one is visible. */
@@ -285,6 +292,10 @@ textarea {
 .card .big {
   text-align: center;
 }
+/* Off for a moment after the card opens. Too short to show as greyed out. */
+#cardStart:disabled {
+  opacity: 1;
+}
 .testbar {
   flex: none;
   display: flex;
@@ -315,7 +326,7 @@ textarea {
   gap: 6px;
 }
 .testside .pill {
-  height: 34px;
+  height: 44px;
   font-size: 15px;
 }
 
@@ -360,6 +371,10 @@ textarea {
   touch-action: none;
   cursor: pointer;
   outline: none;
+}
+#track:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 #fill {
   position: absolute;
@@ -618,6 +633,9 @@ textarea {
 #dialogBox .row {
   justify-content: flex-end;
   margin-bottom: 0;
+}
+#dialogBox .pill {
+  height: 44px;
 }
 #toast {
   position: fixed;

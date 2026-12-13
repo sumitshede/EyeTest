@@ -288,6 +288,32 @@ test('unreadable saved data is kept as a copy, never silently lost', () => {
   assert.deepEqual(data, store.defaults());
 });
 
+test('saved data of the wrong shape is kept as a copy too', () => {
+  for (const saved of ['null', '[]', '123', '"text"', '{"sessions":"x"}', '{"sessions":{"0":1}}']) {
+    const backend = memory({ 'eyetest.v2': saved });
+    const { data, notice } = store.load(backend);
+    assert.equal(notice, 'corrupt', saved);
+    assert.equal(backend.map.get(store.CORRUPT_KEY), saved);
+    assert.deepEqual(data, store.defaults());
+  }
+  const noSessions = store.load(memory({ 'eyetest.v2': '{"settings":{"distanceM":2}}' }));
+  assert.equal(noSessions.notice, null, 'data without a session list is fine');
+  assert.equal(noSessions.data.settings.distanceM, 2);
+});
+
+test('names that every object has are not taken for a set or a symbol', () => {
+  const session = dailySession('keep-1', '2026-12-12T18:40:00+05:30', { R: 0.2 });
+  for (const name of ['constructor', 'toString', '__proto__', 'valueOf', 'hasOwnProperty']) {
+    assert.deepEqual(store.sanitizeFree({ set: name, glyph: 'A' }), store.defaults().free, name);
+    assert.equal(inSet(name, 'A'), false);
+    assert.equal(glyphName(name), name);
+    const backend = memory({ 'eyetest.v2': JSON.stringify({ free: { set: name }, sessions: [session] }) });
+    const { data, notice } = store.load(backend);
+    assert.equal(notice, null, name);
+    assert.equal(data.sessions.length, 1, 'the results survive an odd free mode value');
+  }
+});
+
 test('save and load give the same data back', () => {
   const backend = memory();
   const data = store.defaults();
@@ -383,6 +409,26 @@ test('a copied history restores every test', () => {
   assert.deepEqual(fresh.sessions, data.sessions);
 });
 
+test('two histories pasted one after the other are both restored', () => {
+  const first = store.defaults();
+  first.sessions.push(dailySession('p1', '2026-12-10T18:00:00+05:30', { R: 0.2 }), dailySession('p2', '2026-12-11T18:00:00+05:30', { R: 0.3 }));
+  const second = store.defaults();
+  second.sessions.push(dailySession('p2', '2026-12-11T18:00:00+05:30', { R: 0.3 }), dailySession('p3', '2026-12-12T18:00:00+05:30', { R: 0.1 }));
+  const damaged = store.BEGIN + '\n{"sessions": [\n' + store.END;
+  const text = report.historyText(first) + '\n\nand the newer one:\n\n' + damaged + '\n' + report.historyText(second);
+  assert.deepEqual(store.parseBackup(text).map((session) => session.id), ['p1', 'p2', 'p3']);
+});
+
+test('sessions can be put back in date order after a new one is added', () => {
+  const sessions = [
+    dailySession('late', '2026-12-13T08:00:00+05:30', { R: 0.2 }),
+    dailySession('early', '2026-12-12T22:00:00-03:00', { R: 0.2 }),
+    dailySession('first', '2026-12-12T08:00:00+05:30', { R: 0.2 })
+  ];
+  assert.equal(store.sortSessions(sessions), sessions);
+  assert.deepEqual(sessions.map((session) => session.id), ['first', 'early', 'late']);
+});
+
 test('restore explains what is wrong with a text', () => {
   assert.throws(() => store.parseBackup('hello'), /no backup part/);
   assert.throws(() => store.parseBackup(null), /no backup part/);
@@ -436,9 +482,22 @@ test('a daily result is compared with the same eye and the same spectacles setti
   assert.deepEqual(left.last, { date: '2026-12-10', lines: -2 }, 'a test without a result is skipped');
   assert.equal(report.changeText(left), '2 lines worse than the last test (2026-12-10)');
   const both = report.compareRun(today.runs[2], today, earlier);
-  assert.equal(report.changeText(both), 'first result for this eye with this spectacles setting');
+  assert.equal(report.changeText(both), 'first result for this eye with the same distance, characters and spectacles setting');
   const same = dailySession('d5', '2026-12-14T18:00:00+05:30', { R: 0.2 });
   assert.match(report.changeText(report.compareRun(same.runs[0], same, earlier.concat([today]))), /^same as the last test \(2026-12-13\)/);
+});
+
+test('a daily result is not compared with another distance or other characters', () => {
+  const earlier = [
+    dailySession('n1', '2026-12-10T18:00:00+05:30', { R: 0.0 }, { distanceM: 1 }),
+    dailySession('n2', '2026-12-11T18:00:00+05:30', { R: 0.4 }, { charset: 'e' })
+  ];
+  const today = dailySession('n3', '2026-12-12T18:00:00+05:30', { R: 0.2 });
+  assert.deepEqual(report.compareRun(today.runs[0], today, earlier), { last: null, average: null });
+  const near1m = dailySession('n4', '2026-12-13T18:00:00+05:30', { R: 0.1 }, { distanceM: 1 });
+  assert.deepEqual(report.compareRun(near1m.runs[0], near1m, earlier.concat([today])).last, { date: '2026-12-10', lines: -1 });
+  const directions = dailySession('n5', '2026-12-13T19:00:00+05:30', { R: 0.3 }, { charset: 'e' });
+  assert.deepEqual(report.compareRun(directions.runs[0], directions, earlier.concat([today])).last, { date: '2026-12-11', lines: 1 });
 });
 
 test('the text of a daily test says everything an AI needs', () => {

@@ -3,7 +3,7 @@
 // a plain object in the tests).
 
 import { SCREENS } from './acuity.js';
-import { SETS, inSet } from './glyphs.js';
+import { SETS, inSet, isSetName } from './glyphs.js';
 
 export const STORE_KEY = 'eyetest.v2';
 export const LEGACY_KEY = 'eyetest';
@@ -72,7 +72,7 @@ export function sanitizeSettings(raw) {
 export function sanitizeFree(raw) {
   const base = defaults().free;
   if (!isObject(raw)) return base;
-  const set = SETS[raw.set] ? raw.set : base.set;
+  const set = isSetName(raw.set) ? raw.set : base.set;
   return {
     set,
     glyph: typeof raw.glyph === 'string' && inSet(set, raw.glyph) ? raw.glyph : SETS[set][0][0],
@@ -150,7 +150,8 @@ export function sanitizeSession(raw) {
   return session;
 }
 
-function sortSessions(sessions) {
+// Oldest first. Sorts the given list itself and returns it.
+export function sortSessions(sessions) {
   return sessions.sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
 }
 
@@ -187,14 +188,16 @@ function read(backend, key) {
 }
 
 // Loads the saved data. notice is 'migrated' when the settings of version 1
-// were taken over, 'corrupt' when the saved data could not be read (a copy is
-// kept under CORRUPT_KEY), else null.
+// were taken over, 'corrupt' when the saved data could not be read or has the
+// wrong shape (a copy is kept under CORRUPT_KEY), else null.
 export function load(backend) {
   let notice = null;
   const saved = read(backend, STORE_KEY);
   if (saved !== null && saved !== undefined) {
     try {
-      return { data: sanitize(JSON.parse(saved)), notice };
+      const parsed = JSON.parse(saved);
+      if (!isObject(parsed) || ('sessions' in parsed && !Array.isArray(parsed.sessions))) throw new Error('wrong shape');
+      return { data: sanitize(parsed), notice };
     } catch (e) {
       try {
         backend.setItem(CORRUPT_KEY, saved);
@@ -247,20 +250,34 @@ export function backupText(data) {
   return BEGIN + '\n' + JSON.stringify({ version: 2, sessions: data.sessions }) + '\n' + END;
 }
 
-// Reads the sessions out of a text made by "Copy all history".
+// Reads the sessions out of a text made by "Copy all history". The text may
+// hold several backup parts, for example two histories pasted one after the
+// other. A damaged part is skipped when another part can be read.
 // Throws an Error with a message for the user when the text cannot be used.
 export function parseBackup(text) {
   const source = typeof text === 'string' ? text : '';
-  const from = source.indexOf(BEGIN);
-  const to = source.indexOf(END, from + BEGIN.length);
-  if (from < 0 || to < 0) throw new Error('This text has no backup part. Paste the whole text from Copy all history.');
-  let parsed;
-  try {
-    parsed = JSON.parse(source.slice(from + BEGIN.length, to));
-  } catch (e) {
-    throw new Error('The backup part of this text is damaged and cannot be read.');
+  const found = [];
+  let parts = 0;
+  let readable = 0;
+  let from = source.indexOf(BEGIN);
+  while (from >= 0) {
+    const to = source.indexOf(END, from + BEGIN.length);
+    if (to < 0) break;
+    parts++;
+    try {
+      const parsed = JSON.parse(source.slice(from + BEGIN.length, to));
+      readable++;
+      if (isObject(parsed) && Array.isArray(parsed.sessions)) {
+        for (const item of parsed.sessions) found.push(item);
+      }
+    } catch (e) {
+      // Counted as a part that could not be read
+    }
+    from = source.indexOf(BEGIN, to + END.length);
   }
-  const sessions = sanitizeSessions(isObject(parsed) ? parsed.sessions : null);
+  if (!parts) throw new Error('This text has no backup part. Paste the whole text from Copy all history.');
+  if (!readable) throw new Error('The backup part of this text is damaged and cannot be read.');
+  const sessions = sanitizeSessions(found);
   if (!sessions.length) throw new Error('No test results were found in this text.');
   return sessions;
 }

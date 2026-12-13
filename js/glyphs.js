@@ -57,12 +57,21 @@ export const POOLS = {
 
 export const CHARSET_LABEL = { letters: 'Letters', numbers: 'Numbers', e: 'E directions', free: 'Picked by hand' };
 
+// Own keys only, so a saved value like "constructor" is not taken for a set or a symbol
+function own(object, key) {
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(object, key);
+}
+
+export function isSetName(set) {
+  return own(SETS, set);
+}
+
 export function inSet(set, glyph) {
-  return !!SETS[set] && (SETS[set][0].includes(glyph) || SETS[set][1].includes(glyph));
+  return isSetName(set) && (SETS[set][0].includes(glyph) || SETS[set][1].includes(glyph));
 }
 
 export function glyphName(glyph) {
-  return SYMBOLS[glyph] ? SYMBOLS[glyph].name : String(glyph);
+  return own(SYMBOLS, glyph) ? SYMBOLS[glyph].name : String(glyph);
 }
 
 // Height of a capital letter as a share of the font size
@@ -75,7 +84,7 @@ export function measureCapRatio(ctx) {
 // Draws one glyph centred on (cx, cy). size is the height of a capital letter
 // in points, and a symbol gets the same height.
 export function drawGlyph(ctx, glyph, size, cx, cy, capRatio) {
-  const symbol = SYMBOLS[glyph];
+  const symbol = own(SYMBOLS, glyph) ? SYMBOLS[glyph] : null;
   if (symbol) {
     ctx.save();
     ctx.translate(cx, cy);

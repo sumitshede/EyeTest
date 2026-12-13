@@ -34,9 +34,11 @@ The rule (`js/staircase.js`):
 Details:
 
 - Letters are the ten of the standard eye charts: C D H K N O R S V Z. Numbers are 2 3 5 6 8 9. They are about equally hard to read.
-- The same character never comes twice in a row. A short blank separates two showings.
+- A letter never comes twice in a row. Numbers and E directions may repeat, because with so few characters a child who knows that nothing repeats could guess better.
+- A short blank separates two showings. Right and Wrong stay off for half a second after an answer, so a double tap cannot score the next character.
+- The bar at the bottom counts the showings but never names the character. At 1 m and 2 m that text would be bigger than the smallest test characters. The parent reads the character on the screen.
 - Undo takes the last answer back, also the last answer of an eye.
-- Stop keeps the eyes that are finished.
+- Every finished eye is saved at once. Stop, or the iPad closing the app, keeps the eyes that are finished.
 - Always black on white.
 
 ## Sizes and units
@@ -61,7 +63,7 @@ Right eye: 6/9.5 (logMAR 0.2), characters 6.9 mm high, 7 right of 10.
 Left eye: 6/12 (logMAR 0.3), characters 8.7 mm high, 6 right of 9.
 
 Change:
-Right eye: same as the last test (2026-12-12), average of the last 5 tests 6/9.9 (logMAR 0.22).
+Right eye: same as the last test (2026-12-12), average of the last 5 tests 6/10 (logMAR 0.22).
 Left eye: 1 line worse than the last test (2026-12-12), average of the last 5 tests 6/10 (logMAR 0.24).
 
 Showings in the order shown (size as logMAR, character, R right or W wrong):
@@ -71,14 +73,17 @@ Left eye: ...
 Note for the AI: ...
 ```
 
-A result is compared only with earlier daily tests of the same eye and the same spectacles setting.
+A result is compared only with earlier daily tests of the same eye done the same way: same distance, same characters, same spectacles setting. The trend chart in History shows all daily tests.
 
 ## Saved data and backup
 
 - Everything is saved only on the iPad (`localStorage`, key `eyetest.v2`). Nothing is sent anywhere.
 - Removing the app from the Home Screen or clearing the website data deletes the results.
-- Backup: History, Copy all history. The text ends with a backup part. Restore from text reads it back and never doubles a test.
-- Saved data that cannot be read is kept as a copy under `eyetest.v2.corrupt` and the app starts empty.
+- Backup: History, Copy all history. The text ends with a backup part. Restore from text reads it back and never doubles a test. Several histories pasted one after the other are all read.
+- Saved data that cannot be read, or has the wrong shape, is kept as a copy under `eyetest.v2.corrupt` and the app starts empty.
+- When the device refuses to save (storage full), the app says so and shows no "saved" message. When the browser blocks storage altogether, the home screen says that results cannot be saved.
+- Opened in a Safari tab instead of from the Home Screen, the home screen warns that Safari can delete the results after 7 days without a visit. The Home Screen app and Safari keep separate data.
+- When the app is open twice, a save in one is taken over by the other.
 - No name of a child is in the code. The optional name from Settings stays on the device and in the copied texts.
 
 ## Install on the iPad
@@ -87,7 +92,9 @@ A result is compared only with earlier daily tests of the same eye and the same 
 2. Tap Share, then Add to Home Screen.
 3. Open it from the Home Screen icon. It runs full screen and works without internet after the first open.
 
-A new version is loaded in the background. The home screen then shows "New version ready. Tap to reload."
+A new version is loaded in the background, checked at each open and each time the app comes back to the front. The home screen then shows "New version ready. Tap to reload."
+
+Pinch zoom is switched off, because a zoomed page would draw every character bigger than calculated. Measure the screen with the card in the same display mode you test in (Display Zoom changes the size of a point).
 
 ## Files
 
