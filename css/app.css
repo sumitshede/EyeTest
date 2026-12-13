@@ -426,6 +426,10 @@ textarea {
   font-size: 15px;
   color: var(--muted);
 }
+#freeSetup {
+  text-align: center;
+  line-height: 1.2;
+}
 #bar {
   display: flex;
   flex-wrap: wrap;

@@ -298,6 +298,7 @@ async function main() {
   check('free: opens with keys and slider', (await view()) === 'free' && (await js(`[row1.children.length, row2.children.length].join()`)) === '13,13');
   k = await ink('canvas');
   check('free: default is a black A of 120 points on white, centred', !k.empty && near(k.h, 120, 2) && k.fg.join() === '0,0,0' && k.bg.join() === '255,255,255' && near(k.cx, k.stageW / 2, 1.5) && near(k.cy, k.stageH / 2, 1.5), JSON.stringify(k));
+  check('free: says which distance and spectacles setting it records', (await text('#freeSetup')).startsWith('Recorded as 3 m, spectacles on.'), await text('#freeSetup'));
   await layout('free 1024x768', 1024, 768);
   await click('.key[data-glyph="B"]');
   check('free: tapped key is not highlighted', await js(`(() => { const a = getComputedStyle(document.querySelector('.key[data-glyph="B"]')), b = getComputedStyle(document.querySelector('.key[data-glyph="C"]')); return a.backgroundColor === b.backgroundColor && a.color === b.color; })()`));
@@ -670,8 +671,46 @@ async function main() {
   await click('#restoreApply');
   check('restore: restoring twice doubles nothing', (await stored()).sessions.length === saved.sessions.length && (await toastText()) === 'All tests in this text are already here.');
 
+  /* Daily test: the second try. Three earlier tests make 6/9.5 the usual result of the right eye. */
+  const earlierTest = (id, stamp) => ({ id, startedAt: stamp, mode: 'auto', distanceM: 3, glasses: true, charset: 'letters', screen: { pxPerMm: 132 / 25.4, source: 'ipad' },
+    runs: [{ eye: 'R', result: { logMAR: 0.2, floor: false, ceiling: false, capped: false, limit: null, rechecks: 0 }, trials: [{ logMAR: 1, sizeMm: 43.63, glyph: 'H', correct: true }] }], shows: [] });
+  const usualData = { sessions: [earlierTest('u1', '2026-10-01T18:00:00+05:30'), earlierTest('u2', '2026-10-02T18:00:00+05:30'), earlierTest('u3', '2026-10-03T18:00:00+05:30')] };
+  await fresh(`localStorage.setItem('eyetest.v2', ${JSON.stringify(JSON.stringify(usualData))});`);
+  check('second try: the three earlier tests are loaded', (await stored()).sessions.length === 3 && (await text('#homeLast')).includes('Right eye 6/9.5'));
+  await setup({ eyes: ['R'], charset: 'letters', distance: 3 });
+  await click('#setupStart');
+  // The child reads 6/9.5 as usual, but slips three times high up: once at 0.6, twice at 0.7
+  let slips = 3;
+  played = await playDaily((eye, logmar) => {
+    if (slips > 0 && logmar > 0.55 && logmar < 0.75) {
+      slips--;
+      return false;
+    }
+    return logmar >= 0.2 - 1e-9;
+  });
+  cards = await js(`[...document.querySelectorAll('#summaryCards .result')].map((c) => [...c.children].map((e) => e.textContent))`);
+  report = await value('#summaryText');
+  saved = await stored();
+  const secondRun = saved.sessions[saved.sessions.length - 1].runs[0];
+  const atFailed = played.log.filter((item) => near(item.logmar, 0.7, 1e-9)).map((item) => (item.correct ? 'R' : 'W')).join('');
+  check('second try: three slips high up do not end the test there', played.screen === 'summary' && cards[0][1] === '6/9.5' && secondRun.result.logMAR === 0.2, JSON.stringify(cards[0]));
+  check('second try: the failed size was shown again and needed 3 right answers', atFailed === 'WWRRR' && secondRun.result.rechecks === 1, atFailed + ' ' + JSON.stringify(secondRun.result));
+  check('second try: the text for the AI says so', report.includes('1 size was shown a second time, because the test was about to end 2 or more lines worse than usual.') && cards[0][3].startsWith('Same as the last test (2026-10-03), average of the last 3 tests 6/9.5'), cards[0][3]);
+  await click('#summaryDone');
+
+  /* History: only the last 30 days */
+  await go('history');
+  await click('#historyRecent');
+  await sleep(150);
+  const recentText = await value('#historyOut');
+  check('history: Copy last 30 days leaves the older tests out, also of the backup part', recentText.includes('Only the last 30 days: 1 of 4 saved tests.') && !recentText.includes('2026-10-0') && recentText.includes('-----BEGIN EYETEST DATA-----') && recentText.includes('to restore these tests'), recentText.slice(0, 300));
+  await click('#historyCopy');
+  await sleep(150);
+  check('history: Copy all history still has every test', (await value('#historyOut')).startsWith('EYE TEST HISTORY\nTests: 4, from 2026-10-01'));
+
   /* Settings: name and screen size */
   await go('settings');
+  check('settings: no unreadable data, so no buttons for it', await js('corruptBox.hidden'));
   check('settings: screen size starts as not set', (await pressed('#screenChips')) === '' && (await text('#screenInfo')).startsWith('Not set yet'));
   await layout('settings 1024x768', 1024, 768);
   await js(`(() => { childName.value = '<img src=x onerror=alert(1)> Test'; childName.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -747,6 +786,19 @@ async function main() {
   await reload();
   check('damaged data: the app still opens and says what happened', (await view()) === 'home' && (await toastText()).startsWith('The saved results could not be read'));
   check('damaged data: a copy is kept', (await js(`localStorage.getItem('eyetest.v2.corrupt')`)) === '{"sessions": [oops');
+  await go('settings');
+  check('damaged data: Settings offers the copy', !(await js('corruptBox.hidden')) && (await js('corruptOut.hidden')));
+  await layout('settings with unreadable data 1024x768', 1024, 768);
+  await click('#corruptCopy');
+  await sleep(150);
+  check('damaged data: Copy unreadable data shows and copies it', (await value('#corruptOut')) === '{"sessions": [oops' && /Copied|Select the text/.test(await toastText()), await toastText());
+  await click('#corruptDelete');
+  check('damaged data: Delete the copy asks first', await js(`!dialog.hidden && dialogText.textContent.startsWith('Delete the copy of the unreadable results?')`));
+  await click('#dialogNo');
+  check('damaged data: Cancel keeps the copy', (await js(`localStorage.getItem('eyetest.v2.corrupt')`)) === '{"sessions": [oops');
+  await click('#corruptDelete');
+  await click('#dialogYes');
+  check('damaged data: Delete removes the copy and its buttons', (await js(`localStorage.getItem('eyetest.v2.corrupt')`)) === null && (await js('corruptBox.hidden')));
   await js(`(() => { localStorage.setItem('eyetest.v2', ${JSON.stringify(keep)}); localStorage.removeItem('eyetest.v2.corrupt'); })()`);
   await reload();
 

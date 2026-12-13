@@ -138,6 +138,7 @@
         <button class="pill" id="bgButton" data-target="bg">Background <span class="dot" id="bgDot"></span></button>
       </div>
     </div>
+    <div class="muted small" id="freeSetup"></div>
     <div class="keys" id="row1"></div>
     <div class="keys" id="row2"></div>
   </div>
@@ -150,6 +151,7 @@
     <div id="chart"></div>
     <div class="row">
       <button class="pill" id="historyCopy">Copy all history</button>
+      <button class="pill" id="historyRecent">Copy last 30 days</button>
       <button class="pill" id="restoreOpen">Restore from text</button>
     </div>
     <textarea id="historyOut" readonly rows="6" hidden aria-label="History text"></textarea>
@@ -215,6 +217,15 @@
     <h3>Results</h3>
     <button class="pill danger" id="eraseAll">Erase all results</button>
     <p class="muted small">Results are saved only on this iPad. Copy all history from the History screen keeps a backup.</p>
+    <div id="corruptBox" hidden>
+      <h3>Unreadable results</h3>
+      <p class="muted small">Saved results could not be read at some point. A copy of them is kept on this iPad. Copy it and keep it, an AI chat may be able to repair it.</p>
+      <div class="row">
+        <button class="pill" id="corruptCopy">Copy unreadable data</button>
+        <button class="pill danger" id="corruptDelete">Delete the copy</button>
+      </div>
+      <textarea id="corruptOut" readonly rows="4" hidden aria-label="Unreadable data"></textarea>
+    </div>
   </div>
 </section>
 

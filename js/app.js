@@ -2,7 +2,7 @@
 
 import { VERSION } from './version.js';
 import { SCREENS, CARD_WIDTH_MM, heightMm, logMARForHeight, snellen, levelsFor } from './acuity.js';
-import { RULES, evaluate, pickGlyph, startIndexFor } from './staircase.js';
+import { RULES, evaluate, pickGlyph, startIndexFor, expectIndexFor } from './staircase.js';
 import * as store from './store.js';
 import * as report from './report.js';
 import { SYMBOLS, SETS, POOLS, glyphName, measureCapRatio, drawGlyph } from './glyphs.js';
@@ -18,6 +18,8 @@ const LOCK_MS = 500;
 const CARD_MS = 400;
 // store.js keeps at most this many showings of one free mode test
 const FREE_MAX_SHOWS = 500;
+// "Copy last 30 days" in the history
+const RECENT_DAYS = 30;
 const BLACK = '#000000';
 const WHITE = '#ffffff';
 const CARD_HEIGHT_MM = 53.98;
@@ -431,7 +433,8 @@ function saveFinishedRun() {
       floor: result.floor,
       ceiling: result.ceiling,
       capped: result.capped,
-      limit: result.ceiling ? run.levels[0] : result.floor ? run.levels[run.levels.length - 1] : null
+      limit: result.ceiling ? run.levels[0] : result.floor ? run.levels[run.levels.length - 1] : null,
+      rechecks: result.rechecks
     },
     trials: run.answers.map((answer) => ({
       logMAR: run.levels[answer.index],
@@ -461,10 +464,13 @@ function startRun() {
     return;
   }
   const rule = RULES[session.charset];
+  const eye = auto.eyes[auto.eyeAt];
+  // The usual result of this eye lets the rule recheck an end far above it
+  const usual = report.usualLogMAR(eye, session, data.sessions.filter((item) => item.id !== session.id));
   auto.run = {
-    eye: auto.eyes[auto.eyeAt],
+    eye,
     levels,
-    config: { levelCount: levels.length, startIndex: startIndexFor(levels), pass: rule.pass, fail: rule.fail },
+    config: { levelCount: levels.length, startIndex: startIndexFor(levels), pass: rule.pass, fail: rule.fail, expectIndex: expectIndexFor(levels, usual) },
     answers: [],
     current: null,
     finished: null
@@ -699,6 +705,8 @@ function renderFree() {
   const count = report.counts(freeRun.shows);
   $('freeCount').textContent = count.right + ' right of ' + count.total;
   $('freeEye').textContent = report.eyeName(free.eye);
+  $('freeSetup').textContent = 'Recorded as ' + data.settings.distanceM + ' m, spectacles ' + (data.settings.glasses ? 'on' : 'off') +
+    '. Change it in the Daily test setup.';
   $('freeUndo').disabled = !freeRun.shows.length;
   $('freeRight').disabled = freeRun.blank;
   $('freeWrong').disabled = freeRun.blank;
@@ -996,6 +1004,7 @@ enter.history = function () {
   const sessions = data.sessions.slice().reverse();
   $('historyEmpty').hidden = sessions.length > 0;
   $('historyCopy').disabled = !sessions.length;
+  $('historyRecent').disabled = !sessions.length;
   $('historyOut').hidden = true;
   $('restoreBox').hidden = true;
   for (const session of sessions) {
@@ -1018,12 +1027,14 @@ enter.history = function () {
   }
 };
 
-$('historyCopy').addEventListener('click', () => {
+function copyHistory(recent) {
   const out = $('historyOut');
-  out.value = report.historyText(data);
+  out.value = report.historyText(data, recent);
   out.hidden = false;
   copyText(out.value, out);
-});
+}
+$('historyCopy').addEventListener('click', () => copyHistory(null));
+$('historyRecent').addEventListener('click', () => copyHistory({ days: RECENT_DAYS, now: Date.now() }));
 $('restoreOpen').addEventListener('click', () => {
   $('restoreBox').hidden = false;
   $('restoreText').value = '';
@@ -1047,8 +1058,19 @@ $('restoreApply').addEventListener('click', () => {
 
 /* ---------- settings ---------- */
 
+// The copy that store.load keeps when the saved results could not be read
+function unreadableCopy() {
+  try {
+    return backend.getItem(store.CORRUPT_KEY);
+  } catch (e) {
+    return null;
+  }
+}
+
 enter.settings = function () {
   const screen = data.settings.screen;
+  $('corruptBox').hidden = typeof unreadableCopy() !== 'string';
+  $('corruptOut').hidden = true;
   $('childName').value = data.settings.childName;
   markChips($('screenChips'), 'screen', (value) => value === screen.source);
   $('screenInfo').textContent = (screen.source === 'default' ? 'Not set yet, the size of a standard iPad is assumed. ' : '') +
@@ -1068,6 +1090,24 @@ onChip($('screenChips'), 'screen', (value) => {
   data.settings.screen = { pxPerMm: SCREENS[value].pxPerMm, source: value };
   persist();
   enter.settings();
+});
+$('corruptCopy').addEventListener('click', () => {
+  const out = $('corruptOut');
+  out.value = unreadableCopy() || '';
+  out.hidden = false;
+  copyText(out.value, out);
+});
+$('corruptDelete').addEventListener('click', async () => {
+  const yes = await ask('Delete the copy of the unreadable results? This cannot be undone. Use Copy unreadable data first to keep it.', 'Delete');
+  if (!yes) return;
+  try {
+    backend.removeItem(store.CORRUPT_KEY);
+  } catch (e) {
+    toast('Could not delete the copy on this iPad.');
+    return;
+  }
+  enter.settings();
+  toast('The copy is deleted.');
 });
 $('eraseAll').addEventListener('click', async () => {
   if (!data.sessions.length) {

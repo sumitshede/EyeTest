@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import * as acuity from '../js/acuity.js';
-import { RULES, MAX_TRIALS, evaluate, startIndexFor, pickGlyph } from '../js/staircase.js';
+import { RULES, MAX_TRIALS, RECHECK_EXTRA, evaluate, startIndexFor, expectIndexFor, pickGlyph } from '../js/staircase.js';
 import * as store from '../js/store.js';
 import * as report from '../js/report.js';
 import { SETS, POOLS, SYMBOLS, inSet, glyphName } from '../js/glyphs.js';
@@ -39,7 +39,7 @@ function dailySession(id, stamp, results, extra) {
     screen: { pxPerMm: acuity.SCREENS.ipad.pxPerMm, source: 'ipad' },
     runs: Object.entries(results).map(([eye, logMAR]) => ({
       eye,
-      result: { logMAR, floor: false, ceiling: logMAR === null, capped: false, limit: logMAR === null ? 1.2 : null },
+      result: { logMAR, floor: false, ceiling: logMAR === null, capped: false, limit: logMAR === null ? 1.2 : null, rechecks: 0 },
       trials: [
         { logMAR: 1.0, sizeMm: 43.63, glyph: 'H', correct: true },
         { logMAR: 0.8, sizeMm: 27.53, glyph: 'K', correct: true },
@@ -246,6 +246,144 @@ test('E needs 3 right because a guess is right 1 time in 4', () => {
   assert.deepEqual(RULES.letters, { pass: 2, fail: 2 });
 });
 
+/* ---------- the second try ---------- */
+
+// Ten sizes, start at the biggest. R is a right answer, W a wrong one.
+const play = (config, letters) => evaluate(Object.assign({ levelCount: 10, startIndex: 0, pass: 2, fail: 2 }, config), letters.split('').map((letter) => letter === 'R'));
+// Down to size 4, wrong there, size 3 failed, size 2 passed: the rule of step 2 ends with size 2
+const SLIPS = 'RRW' + 'WW' + 'RR';
+
+test('without a usual result nothing is shown a second time', () => {
+  const position = play({}, SLIPS);
+  assert.equal(position.done, true);
+  assert.deepEqual(position.result, { index: 2, floor: false, ceiling: false, capped: false, rechecks: 0 });
+  assert.deepEqual(play({ expectIndex: null }, SLIPS).result, position.result);
+});
+
+test('an end 2 or more sizes above the usual result gives the failed size a second try', () => {
+  const usual = { expectIndex: 6 };
+  let position = play(usual, SLIPS);
+  assert.equal(position.done, false, 'the test does not end at size 2');
+  assert.equal(position.index, 3, 'the failed size is shown again');
+  assert.equal(position.need, 2 + RECHECK_EXTRA);
+  assert.equal(position.rechecks, 1);
+  position = play(usual, SLIPS + 'RR');
+  assert.equal(position.index, 3, 'two right answers are not enough on the second try');
+  position = play(usual, SLIPS + 'RRR');
+  assert.equal(position.index, 4, 'three right answers pass it');
+  assert.equal(position.need, 2, 'the next size needs the normal number again');
+  position = play(usual, SLIPS + 'RRR' + 'RR' + 'RR' + 'WW');
+  assert.deepEqual(position.result, { index: 5, floor: false, ceiling: false, capped: false, rechecks: 1 }, 'an end 1 size above the usual result is not rechecked');
+});
+
+test('a size that fails its second try ends the test, there is no third try', () => {
+  const position = play({ expectIndex: 6 }, SLIPS + 'WW');
+  assert.deepEqual(position.result, { index: 2, floor: false, ceiling: false, capped: false, rechecks: 1 });
+  const mixed = play({ expectIndex: 6 }, SLIPS + 'RRW' + 'W');
+  assert.deepEqual(mixed.result, { index: 2, floor: false, ceiling: false, capped: false, rechecks: 1 });
+});
+
+test('an end close to the usual result is never rechecked', () => {
+  assert.deepEqual(play({ expectIndex: 3 }, SLIPS).result, { index: 2, floor: false, ceiling: false, capped: false, rechecks: 0 });
+  assert.deepEqual(play({ expectIndex: 2 }, SLIPS).result, { index: 2, floor: false, ceiling: false, capped: false, rechecks: 0 });
+  assert.equal(play({ expectIndex: 4 }, SLIPS).done, false, 'exactly 2 sizes above the usual result is rechecked');
+});
+
+test('the biggest size gets a second try too before "no result"', () => {
+  let position = play({ expectIndex: 5 }, 'WWW');
+  assert.equal(position.done, false);
+  assert.equal(position.index, 0);
+  assert.equal(position.need, 3);
+  position = play({ expectIndex: 5 }, 'WWW' + 'WW');
+  assert.deepEqual(position.result, { index: null, floor: false, ceiling: true, capped: false, rechecks: 1 });
+  assert.deepEqual(play({ expectIndex: 0 }, 'WWW').result, { index: null, floor: false, ceiling: true, capped: false, rechecks: 0 }, 'not when the usual result is the biggest size itself');
+});
+
+test('with a usual result every answer sequence still ends, and Undo still works', () => {
+  let seed = 4711;
+  const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  let longest = 0;
+  for (let i = 0; i < 3000; i++) {
+    const levelCount = 1 + Math.floor(random() * 17);
+    const config = { levelCount, startIndex: Math.floor(random() * levelCount), pass: random() < 0.5 ? 2 : 3, fail: 2, expectIndex: Math.floor(random() * levelCount) };
+    const chance = random();
+    const answers = [];
+    let position = evaluate(config, answers);
+    while (!position.done) {
+      answers.push(random() < chance);
+      assert.ok(answers.length <= MAX_TRIALS, 'never more showings than the limit');
+      position = evaluate(config, answers);
+    }
+    const result = position.result;
+    assert.ok(result.index === null || (result.index >= 0 && result.index < levelCount));
+    assert.ok(result.rechecks <= levelCount, 'each size is rechecked once at most');
+    const undone = evaluate(config, answers.slice(0, -1));
+    assert.equal(undone.done, false, 'one answer less is never finished');
+    assert.deepEqual(evaluate(config, answers), position, 'the same answers give the same position');
+    longest = Math.max(longest, answers.length);
+  }
+  assert.ok(longest <= MAX_TRIALS);
+});
+
+test('the second try keeps a child who slips from a result far above the real size', () => {
+  // 17 sizes from 1.3 to -0.3. The child reads 0.2 and bigger, guesses below
+  // (1 in 10), and slips 1 time in 10 at sizes it can read.
+  const levels = acuity.levelsFor({ distanceM: 3, pxPerMm: acuity.SCREENS.ipad.pxPerMm, maxPx: 600 });
+  const usual = levels.indexOf(0.2);
+  const config = { levelCount: levels.length, startIndex: startIndexFor(levels), pass: 2, fail: 2 };
+  const farOff = (extra) => {
+    let seed = 20261213;
+    const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    let count = 0;
+    for (let i = 0; i < 4000; i++) {
+      const answers = [];
+      let position = evaluate(Object.assign({}, config, extra), answers);
+      while (!position.done) {
+        answers.push(random() < (levels[position.index] >= 0.2 - 1e-9 ? 0.9 : 0.1));
+        position = evaluate(Object.assign({}, config, extra), answers);
+      }
+      if (position.result.index === null || position.result.index <= usual - 2) count++;
+    }
+    return count / 4000;
+  };
+  const today = farOff({});
+  const withSecondTry = farOff({ expectIndex: usual });
+  assert.ok(today > 0.05, 'without it more than 5 in 100 tests end 2 or more lines too poor: ' + today);
+  assert.ok(withSecondTry < today / 4, 'with it less than a quarter of that: ' + withSecondTry + ' against ' + today);
+});
+
+test('the usual result finds its place in the sizes of today', () => {
+  const levels = [1.0, 0.8, 0.6, 0.4, 0.2, 0.0];
+  assert.equal(expectIndexFor(levels, 0.4), 3);
+  assert.equal(expectIndexFor(levels, 0.30000000000000004), 3, 'between two sizes it takes the bigger one');
+  assert.equal(expectIndexFor(levels, -0.2), 5, 'smaller than every size: the smallest');
+  assert.equal(expectIndexFor(levels, 1.2), null, 'bigger than every size: no usual place');
+  assert.equal(expectIndexFor(levels, null), null);
+  assert.equal(expectIndexFor(levels, NaN), null);
+  assert.equal(expectIndexFor([], 0.2), null);
+});
+
+test('the usual result of an eye is the middle of its last results measured the same way', () => {
+  const earlier = [
+    dailySession('u1', '2026-12-01T18:00:00+05:30', { R: 0.9, L: 0.3 }),
+    dailySession('u2', '2026-12-02T18:00:00+05:30', { R: 0.2 }),
+    dailySession('u3', '2026-12-03T18:00:00+05:30', { R: 0.1 }, { distanceM: 1 }),
+    dailySession('u4', '2026-12-04T18:00:00+05:30', { R: 0.0 }, { charset: 'e' }),
+    dailySession('u5', '2026-12-05T18:00:00+05:30', { R: 0.6 }, { glasses: false }),
+    freeSession('u6', '2026-12-06T18:00:00+05:30'),
+    dailySession('u7', '2026-12-07T18:00:00+05:30', { R: null })
+  ];
+  const today = dailySession('u9', '2026-12-13T18:00:00+05:30', { R: 0.2 });
+  assert.equal(report.usualLogMAR('R', today, earlier), null, 'two results the same way are not enough');
+  assert.equal(report.usualLogMAR('L', today, earlier), null);
+  earlier.push(dailySession('u8', '2026-12-08T18:00:00+05:30', { R: 0.3 }));
+  assert.equal(report.usualLogMAR('R', today, earlier), 0.3, 'middle of 0.9, 0.2 and 0.3: one odd day does not move it');
+  earlier.push(dailySession('u10', '2026-12-09T18:00:00+05:30', { R: 0.2 }));
+  near(report.usualLogMAR('R', today, earlier), 0.25, 1e-9, 'even count');
+  for (let i = 0; i < 7; i++) earlier.push(dailySession('v' + i, '2026-12-1' + (i < 3 ? 0 + i : 0) + 'T19:0' + i + ':00+05:30', { R: 0.1 }));
+  assert.equal(report.usualLogMAR('R', today, earlier), 0.1, 'only the last 7 count');
+});
+
 /* ---------- characters ---------- */
 
 test('character sets are consistent', () => {
@@ -427,6 +565,47 @@ test('sessions can be put back in date order after a new one is added', () => {
   ];
   assert.equal(store.sortSessions(sessions), sessions);
   assert.deepEqual(sessions.map((session) => session.id), ['first', 'early', 'late']);
+});
+
+test('a result saved before version 2.1 gets 0 second tries, a newer one keeps its number', () => {
+  const session = dailySession('r1', '2026-12-12T18:40:00+05:30', { R: 0.2 });
+  delete session.runs[0].result.rechecks;
+  assert.equal(store.sanitizeSession(session).runs[0].result.rechecks, 0);
+  session.runs[0].result.rechecks = 2;
+  assert.equal(store.sanitizeSession(session).runs[0].result.rechecks, 2);
+  session.runs[0].result.rechecks = 'many';
+  assert.equal(store.sanitizeSession(session).runs[0].result.rechecks, 0);
+});
+
+test('the history of the last 30 days holds only those tests and restores them', () => {
+  const data = store.defaults();
+  data.sessions.push(
+    dailySession('old', '2026-10-01T18:00:00+05:30', { R: 0.3 }),
+    dailySession('edge', '2026-11-13T18:00:01+05:30', { R: 0.2 }),
+    dailySession('new', '2026-12-12T18:00:00+05:30', { R: 0.2 })
+  );
+  const now = Date.parse('2026-12-13T18:00:00+05:30');
+  const text = report.historyText(data, { days: 30, now });
+  const lines = text.split('\n');
+  assert.equal(lines[1], 'Tests: 2, from 2026-11-13 to 2026-12-12');
+  assert.equal(lines[2], 'Only the last 30 days: 2 of 3 saved tests.');
+  assert.ok(!text.includes('2026-10-01'));
+  assert.ok(text.includes('Backup part. Keep it unchanged to restore these tests in the app:'));
+  assert.deepEqual(store.parseBackup(text).map((session) => session.id), ['edge', 'new']);
+  assert.equal(report.historyText(data, { days: 30, now: Date.parse('2027-06-01T00:00:00Z') }), 'EYE TEST HISTORY\nNo tests in the last 30 days.');
+  assert.equal(report.historyText(store.defaults(), { days: 30, now }), 'EYE TEST HISTORY\nNo tests yet.');
+  assert.equal(report.historyText(data).split('\n')[1], 'Tests: 3, from 2026-10-01 to 2026-12-12', 'the full history is unchanged');
+});
+
+test('the result text says when a size was shown a second time', () => {
+  const today = dailySession('s1', '2026-12-13T18:42:05+05:30', { R: 0.2, L: 0.3, B: 0.2 });
+  today.runs[0].result.rechecks = 1;
+  today.runs[1].result.rechecks = 2;
+  const lines = report.sessionText(today, [], '').split('\n');
+  assert.ok(lines.find((line) => line.startsWith('Right eye: 6/9.5')).endsWith('2 right of 3. 1 size was shown a second time, because the test was about to end 2 or more lines worse than usual.'));
+  assert.ok(lines.find((line) => line.startsWith('Left eye: 6/12')).endsWith('2 right of 3. 2 sizes were shown a second time, because the test was about to end 2 or more lines worse than usual.'));
+  assert.ok(lines.find((line) => line.startsWith('Both eyes: 6/9.5')).endsWith('2 right of 3.'));
+  assert.ok(report.AI_NOTE.includes('shows the failed size a second time'));
 });
 
 test('restore explains what is wrong with a text', () => {

@@ -2,7 +2,7 @@
 // Every release has its own cache, filled completely before it is used, so
 // the app never runs with a mix of old and new files. Change VERSION (and the
 // same value in js/version.js) with every release.
-const VERSION = '2.0.1';
+const VERSION = '2.1.0';
 const CACHE = 'eyetest-' + VERSION;
 const FILES = [
   './',

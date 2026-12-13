@@ -92,7 +92,8 @@ function sanitizeResult(raw) {
     floor: raw.floor === true,
     ceiling: raw.ceiling === true,
     capped: raw.capped === true,
-    limit: num(raw.limit, -1, 3, null)
+    limit: num(raw.limit, -1, 3, null),
+    rechecks: num(raw.rechecks, 0, 60, 0)
   };
 }
 

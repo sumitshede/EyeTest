@@ -9,6 +9,7 @@ export const AI_NOTE =
   'Note for the AI: Save this block unchanged as one dated record for this child, then compare it with the earlier records. ' +
   'logMAR is the size of the smallest characters read. Lower is better, 0.0 equals 6/6, and each 0.1 is one line of an eye chart. ' +
   'A change of one line from day to day is normal for a child. ' +
+  'When a result would be 2 or more lines worse than usual, the app shows the failed size a second time before it ends the test. ' +
   'Point out a result that is 2 or more lines worse than usual on 3 or more test days, and a lasting difference of 2 or more lines between the two eyes. ' +
   'This is a home check on a tablet and not a clinical measurement, so suggest a visit to the eye doctor and do not give a diagnosis.';
 
@@ -64,23 +65,43 @@ export function resultLong(result) {
   return text;
 }
 
-// Compares one eye of a daily test with the earlier daily tests of that eye
-// done the same way: same distance, same characters, same spectacles setting.
+export const RECENT_TESTS = 7;
+export const USUAL_NEEDS = 3;
+
+// The earlier daily results of one eye that were measured the same way as the
+// given session: same distance, same characters, same spectacles setting.
 // Other tests measure against another smallest size or another guess chance.
-export function compareRun(run, session, earlier) {
+function sameWayResults(eye, session, earlier) {
   const before = [];
   for (const other of earlier) {
     if (other.mode !== 'auto' || other.glasses !== session.glasses) continue;
     if (other.distanceM !== session.distanceM || other.charset !== session.charset) continue;
     for (const otherRun of other.runs) {
-      if (otherRun.eye === run.eye && otherRun.result.logMAR !== null) {
+      if (otherRun.eye === eye && otherRun.result.logMAR !== null) {
         before.push({ date: day(other.startedAt), logMAR: otherRun.result.logMAR });
       }
     }
   }
+  return before;
+}
+
+// The usual result of one eye as logMAR: the middle value of its last results
+// measured the same way. null until there are enough of them. The middle
+// value is used and not the average, so one odd day does not move it.
+export function usualLogMAR(eye, session, earlier) {
+  const recent = sameWayResults(eye, session, earlier).slice(-RECENT_TESTS).map((item) => item.logMAR).sort((a, b) => a - b);
+  if (recent.length < USUAL_NEEDS) return null;
+  const middle = Math.floor(recent.length / 2);
+  return recent.length % 2 ? recent[middle] : (recent[middle - 1] + recent[middle]) / 2;
+}
+
+// Compares one eye of a daily test with the earlier daily tests of that eye
+// done the same way.
+export function compareRun(run, session, earlier) {
+  const before = sameWayResults(run.eye, session, earlier);
   if (run.result.logMAR === null || !before.length) return { last: null, average: null };
   const last = before[before.length - 1];
-  const recent = before.slice(-7);
+  const recent = before.slice(-RECENT_TESTS);
   const mean = recent.reduce((sum, item) => sum + item.logMAR, 0) / recent.length;
   return {
     last: { date: last.date, lines: linesBetter(last.logMAR, run.result.logMAR) },
@@ -125,7 +146,13 @@ function autoText(session, earlier, childName) {
     const count = counts(run.trials);
     let line = eyeName(run.eye) + ': ' + resultLong(run.result);
     if (run.result.logMAR !== null) line += ', characters ' + mm(heightMm(run.result.logMAR, session.distanceM)) + ' mm high';
-    lines.push(line + ', ' + count.right + ' right of ' + count.total + '.');
+    line += ', ' + count.right + ' right of ' + count.total + '.';
+    if (run.result.rechecks > 0) {
+      line += run.result.rechecks === 1
+        ? ' 1 size was shown a second time, because the test was about to end 2 or more lines worse than usual.'
+        : ' ' + run.result.rechecks + ' sizes were shown a second time, because the test was about to end 2 or more lines worse than usual.';
+    }
+    lines.push(line);
   }
   lines.push('');
   lines.push('Change:');
@@ -191,15 +218,20 @@ export function summaryLine(session) {
 
 // Everything saved on the device as one text: a readable table, the note for
 // the AI and the backup part that Restore reads.
-export function historyText(data) {
-  const sessions = data.sessions;
+// With recent = { days, now } only the tests of the last days go in, the text
+// says so, and the backup part holds only those tests. now is a time in
+// milliseconds, passed in so that the same input always gives the same text.
+export function historyText(data, recent) {
+  const all = data.sessions;
+  const sessions = recent ? all.filter((session) => Date.parse(session.startedAt) >= recent.now - recent.days * 86400000) : all;
   const lines = ['EYE TEST HISTORY'];
   if (data.settings.childName) lines.push('Child: ' + data.settings.childName);
   if (!sessions.length) {
-    lines.push('No tests yet.');
+    lines.push(recent && all.length ? 'No tests in the last ' + recent.days + ' days.' : 'No tests yet.');
     return lines.join('\n');
   }
   lines.push('Tests: ' + sessions.length + ', from ' + day(sessions[0].startedAt) + ' to ' + day(sessions[sessions.length - 1].startedAt));
+  if (recent) lines.push('Only the last ' + recent.days + ' days: ' + sessions.length + ' of ' + all.length + ' saved tests.');
   lines.push('');
   lines.push('Date | Test | Spectacles | Distance | Result');
   for (const session of sessions) {
@@ -217,7 +249,7 @@ export function historyText(data) {
   lines.push('');
   lines.push(AI_NOTE);
   lines.push('');
-  lines.push('Backup part. Keep it unchanged to restore the history in the app:');
-  lines.push(backupText(data));
+  lines.push('Backup part. Keep it unchanged to restore ' + (recent ? 'these tests' : 'the history') + ' in the app:');
+  lines.push(backupText({ sessions }));
   return lines.join('\n');
 }

@@ -9,10 +9,10 @@ This is a home check, not a medical test. It does not replace the eye doctor.
 | Screen | What it does |
 |---|---|
 | Daily test | The app picks random characters and sizes. The parent only taps Right or Wrong. Ends with the smallest size read per eye. |
-| Free mode | The parent picks the character (two rows of keys), the size (slider on the right) and the colours, and can score each showing. |
-| History | Trend chart per eye, list of all tests, Copy all history, Restore from text. |
+| Free mode | The parent picks the character (two rows of keys), the size (slider on the right) and the colours, and can score each showing. Distance and spectacles are taken from the Daily test setup and shown in a line above the keys. |
+| History | Trend chart per eye, list of all tests, Copy all history, Copy last 30 days, Restore from text. |
 | Guide | The daily routine, how to read the result, when to see the eye doctor. |
-| Settings | Name of the child (optional), screen size, erase all results. |
+| Settings | Name of the child (optional), screen size, erase all results, copy or delete unreadable results. |
 
 ## Daily test
 
@@ -29,7 +29,12 @@ The rule (`js/staircase.js`):
 2. The first wrong answer goes one size bigger. From there each size gets several showings.
 3. Letters and numbers: 2 right pass a size, 2 wrong fail it. E directions: 3 right pass, 2 wrong fail, because a guess is right 1 time in 4.
 4. A passed size goes one smaller, a failed size one bigger. The test ends when a passed size sits next to a failed one.
-5. The result is the smallest passed size.
+5. Second try: when the test would end 2 or more lines worse than the usual result of that eye, the size that was just failed is shown again and needs one more right answer than normal (letters and numbers 3, E directions 4). Each size gets one second try at most.
+6. The result is the smallest passed size.
+
+The usual result is the middle value of the last 7 results of that eye measured the same way (same distance, characters and spectacles). It needs at least 3 of them, so the first days run without the second try.
+
+Why the second try: a child slips now and then. Without it, two slips at one size end the test there. In a simulation (letters, a child who slips 1 time in 10) 9.3% of the tests of an unchanged eye ended 2 or more lines too poor, with it 0.9%. The price: an eye that really got 3 lines worse reads about a quarter line too good on that day (noticed in 95.0% of the tests instead of 96.3%) and its test is about 4 showings longer. The simulated child is an assumption, not a measurement.
 
 Details:
 
@@ -51,7 +56,7 @@ Details:
 
 ## The result text
 
-Copy for AI puts one text block on the clipboard: date, method, result per eye, change against the last test and the average of the last 7, every showing, and a note that tells the AI how to save and read it. Example:
+Copy for AI puts one text block on the clipboard: date, method, result per eye, change against the last test and the average of the last 7, every showing, and a note that tells the AI how to save and read it. When a size got a second try, the line of that eye says so. Example:
 
 ```
 EYE TEST RESULT
@@ -80,7 +85,8 @@ A result is compared only with earlier daily tests of the same eye done the same
 - Everything is saved only on the iPad (`localStorage`, key `eyetest.v2`). Nothing is sent anywhere.
 - Removing the app from the Home Screen or clearing the website data deletes the results.
 - Backup: History, Copy all history. The text ends with a backup part. Restore from text reads it back and never doubles a test. Several histories pasted one after the other are all read.
-- Saved data that cannot be read, or has the wrong shape, is kept as a copy under `eyetest.v2.corrupt` and the app starts empty.
+- Copy last 30 days gives the same text for the recent tests only. The full history grows to about 700 kB in a year of daily tests, too much for most AI chats. Its backup part restores only those tests, so it is not a full backup.
+- Saved data that cannot be read, or has the wrong shape, is kept as a copy under `eyetest.v2.corrupt` and the app starts empty. Settings then shows Copy unreadable data and Delete the copy.
 - When the device refuses to save (storage full), the app says so and shows no "saved" message. When the browser blocks storage altogether, the home screen says that results cannot be saved.
 - Opened in a Safari tab instead of from the Home Screen, the home screen warns that Safari can delete the results after 7 days without a visit. The Home Screen app and Safari keep separate data.
 - When the app is open twice, a save in one is taken over by the other.
