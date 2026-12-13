@@ -269,8 +269,9 @@ function show(name) {
   document.querySelectorAll('.view').forEach((view) => {
     view.hidden = view.id !== 'view-' + name;
   });
+  const from = current;
   current = name;
-  if (enter[name]) enter[name]();
+  if (enter[name]) enter[name](from);
   const page = $('view-' + name).querySelector('.page');
   if (page) page.scrollTop = 0;
 }
@@ -321,12 +322,20 @@ function setupLevels() {
   return levelsFor({ distanceM: settings.distanceM, pxPerMm: settings.screen.pxPerMm, maxPx });
 }
 
-enter.setup = function () {
+// The distances with a button of their own. Any other comes through Other.
+const CHIP_DISTANCES = [1, 2, 3, 4, 5, 6];
+
+// from is the screen the user came from. Coming from another screen closes
+// the box of Other, a change on this screen keeps it as it is.
+enter.setup = function (from) {
   const settings = data.settings;
+  if (from && from !== 'setup') $('distanceBox').hidden = true;
+  const custom = !CHIP_DISTANCES.includes(settings.distanceM);
+  $('distanceOther').textContent = custom ? 'Other: ' + settings.distanceM + ' m' : 'Other';
   markChips($('setupEyes'), 'eye', (value) => settings.eyes.includes(value));
   markChips($('setupGlasses'), 'glasses', (value) => (value === 'on') === settings.glasses);
   markChips($('setupCharset'), 'charset', (value) => value === settings.charset);
-  markChips($('setupDistance'), 'distance', (value) => Number(value) === settings.distanceM);
+  markChips($('setupDistance'), 'distance', (value) => (value === 'other' ? custom : Number(value) === settings.distanceM));
   const levels = setupLevels();
   if (levels.length) {
     const smallest = levels[levels.length - 1];
@@ -358,9 +367,34 @@ onChip($('setupCharset'), 'charset', (value) => {
   enter.setup();
 });
 onChip($('setupDistance'), 'distance', (value) => {
+  if (value === 'other') {
+    $('distanceBox').hidden = false;
+    $('distanceInput').value = String(data.settings.distanceM);
+    $('distanceInput').focus();
+    return;
+  }
+  $('distanceBox').hidden = true;
   data.settings.distanceM = Number(value);
   persist();
   enter.setup();
+});
+
+// A comma is taken as the decimal sign, as many iPad keyboards type one
+function useOtherDistance() {
+  const text = $('distanceInput').value.trim().replace(',', '.');
+  const value = /^\d+(\.\d+)?$/.test(text) ? Number(text) : NaN;
+  if (!store.isDistance(value)) {
+    toast('Enter a distance from ' + store.DISTANCE_MIN + ' to ' + store.DISTANCE_MAX + ' m, in steps of 0.5 m.');
+    return;
+  }
+  data.settings.distanceM = value;
+  $('distanceBox').hidden = true;
+  persist();
+  enter.setup();
+}
+$('distanceUse').addEventListener('click', useOtherDistance);
+$('distanceInput').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') useOtherDistance();
 });
 $('setupStart').addEventListener('click', startDaily);
 

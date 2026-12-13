@@ -21,7 +21,18 @@ Setup, remembered for the next day:
 - Eyes: Right, Left, Both. They are tested in this order.
 - Spectacles: on or off.
 - Characters: Letters, Numbers or E directions.
-- Distance from the screen to the eyes: 1, 2 or 3 m.
+- Distance from the screen to the eyes: buttons for 1 to 6 m, and Other for any distance from 1 to 10 m in steps of 0.5 m.
+
+What the screen can show per distance (iPad landscape, the range line in the setup says it for the iPad in hand):
+
+| Distance | Sizes |
+|---|---|
+| 1 m | 6/120 to 6/6 |
+| 2 m and 3 m | 6/120 to 6/3 |
+| 4 m | 6/95 to 6/3 |
+| 5 m and 6 m | 6/75 to 6/3 |
+
+A longer distance gives no smaller size, the app stops at 6/3. It draws the small sizes with more screen points, so they look sharper, and 6 m is the distance of an eye chart. The price is a smaller biggest size: an eye that cannot read it gets No result instead of a number.
 
 The rule (`js/staircase.js`):
 

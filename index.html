@@ -61,6 +61,15 @@
       <button class="chip" data-distance="1">1 m</button>
       <button class="chip" data-distance="2">2 m</button>
       <button class="chip" data-distance="3">3 m</button>
+      <button class="chip" data-distance="4">4 m</button>
+      <button class="chip" data-distance="5">5 m</button>
+      <button class="chip" data-distance="6">6 m</button>
+      <button class="chip" data-distance="other" id="distanceOther">Other</button>
+    </div>
+    <div class="row" id="distanceBox" hidden>
+      <input type="text" id="distanceInput" inputmode="decimal" autocomplete="off" maxlength="5" aria-label="Distance in metres">
+      <span>m</span>
+      <button class="pill primary" id="distanceUse">Use</button>
     </div>
     <p class="muted" id="setupRange"></p>
     <button class="big primary" id="setupStart">Start</button>
@@ -175,7 +184,7 @@
     <ol class="guide">
       <li>Same place, same time of day and same light every day. Room light on, no lamp or window reflecting on the screen.</li>
       <li>Screen brightness full. Stand the iPad upright at the height of the eyes.</li>
-      <li>Measure the distance once, from the screen to the eyes, and mark the spot on the floor. 3 m is best, 2 m if the room is small. Set the same distance in the Daily test.</li>
+      <li>Measure the distance once, from the screen to the eyes, and mark the spot on the floor. 3 m or more is best. 6 m is the distance of an eye chart. 2 m if the room is small. Set the same distance in the Daily test.</li>
       <li>Spectacles on if the child wears them, the same way every day.</li>
       <li>Right eye first. The child covers the left eye with a palm, without pressing on it. Then the left eye.</li>
       <li>The child says what is shown. For the E, the child points to the side where the E is open. A guess is fine. No hints and no second try.</li>

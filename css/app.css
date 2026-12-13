@@ -232,6 +232,10 @@ p {
 .step:active {
   background: var(--accent);
 }
+#distanceInput {
+  width: 110px;
+  text-align: center;
+}
 input[type="text"], textarea {
   width: 100%;
   padding: 10px 12px;

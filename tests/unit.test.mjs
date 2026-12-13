@@ -468,12 +468,23 @@ test('save reports a full or blocked storage', () => {
   assert.deepEqual(store.load(broken).data, store.defaults());
 });
 
+test('a distance from 1 to 10 m in half metres is kept, any other falls back to 3 m', () => {
+  for (const distanceM of [1, 1.5, 2, 3, 4, 4.5, 5, 6, 7, 9.5, 10]) {
+    assert.equal(store.isDistance(distanceM), true, String(distanceM));
+    assert.equal(store.sanitizeSettings({ distanceM }).distanceM, distanceM);
+  }
+  for (const distanceM of [0, 0.5, 3.3, 10.5, 12, -2, NaN, Infinity, '4', null]) {
+    assert.equal(store.isDistance(distanceM), false, String(distanceM));
+    assert.equal(store.sanitizeSettings({ distanceM }).distanceM, 3);
+  }
+});
+
 test('saved values that make no sense fall back to the defaults', () => {
   for (const junk of [null, 5, 'text', [], { settings: 7, free: [], sessions: 'x' }]) {
     assert.deepEqual(store.sanitize(junk), store.defaults());
   }
   const settings = store.sanitizeSettings({
-    childName: '  ' + 'x'.repeat(60), distanceM: 7, glasses: 'yes', eyes: ['X'], charset: 'runes', screen: { pxPerMm: 100, source: 'card' }
+    childName: '  ' + 'x'.repeat(60), distanceM: 7.3, glasses: 'yes', eyes: ['X'], charset: 'runes', screen: { pxPerMm: 100, source: 'card' }
   });
   assert.equal(settings.childName.length, 40);
   assert.equal(settings.distanceM, 3);

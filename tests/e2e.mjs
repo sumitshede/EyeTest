@@ -260,7 +260,14 @@ async function setup(options) {
   }
   await click(`#setupGlasses [data-glasses="${options.glasses === false ? 'off' : 'on'}"]`);
   await click(`#setupCharset [data-charset="${options.charset || 'letters'}"]`);
-  await click(`#setupDistance [data-distance="${options.distance || 3}"]`);
+  const distance = options.distance || 3;
+  if ([1, 2, 3, 4, 5, 6].includes(distance)) {
+    await click(`#setupDistance [data-distance="${distance}"]`);
+  } else {
+    await click('#distanceOther');
+    await js(`(() => { distanceInput.value = ${JSON.stringify(String(distance))}; })()`);
+    await click('#distanceUse');
+  }
 }
 
 /* ---------- the checks ---------- */
@@ -424,6 +431,55 @@ async function main() {
   await click('#setupDistance [data-distance="1"]');
   check('setup: at 1 m the smallest size is 6/6', (await text('#setupRange')).includes('down to 6/6.'), await text('#setupRange'));
   await layout('setup 1024x768', 1024, 768);
+
+  /* Setup: distances up to 6 m by button, any other through Other */
+  check('setup: buttons for 1 to 6 m and Other', (await js(`[...document.querySelectorAll('#setupDistance .chip')].map((c) => c.textContent).join('|')`)) === '1 m|2 m|3 m|4 m|5 m|6 m|Other' && (await js('distanceBox.hidden')));
+  await click('#setupDistance [data-distance="6"]');
+  check('setup: 6 m is kept and its range is told', (await stored()).settings.distanceM === 6 && (await pressed('#setupDistance')) === '6 m' && (await text('#setupRange')) === 'At 6 m this screen can show sizes from 6/75 down to 6/3.', await text('#setupRange'));
+  await click('#distanceOther');
+  check('setup: Other opens a box with the distance in use', !(await js('distanceBox.hidden')) && (await value('#distanceInput')) === '6' && (await js('document.activeElement.id')) === 'distanceInput');
+  await layout('setup with Other 1024x768', 1024, 768);
+  for (const wrong of ['12', '3.3', '0.5', 'four', '']) {
+    await js(`(() => { distanceInput.value = ${JSON.stringify(wrong)}; })()`);
+    await click('#distanceUse');
+    const refused = (await toastText()).startsWith('Enter a distance from 1 to 10 m, in steps of 0.5 m.') && (await stored()).settings.distanceM === 6 && !(await js('distanceBox.hidden'));
+    check('setup: Other refuses "' + wrong + '"', refused, await toastText());
+    await js(`document.getElementById('toast').hidden = true`);
+  }
+  await js(`(() => { distanceInput.value = '4,5'; })()`);
+  await click('#distanceUse');
+  check('setup: Other takes 4,5 as 4.5 m', (await stored()).settings.distanceM === 4.5 && (await js('distanceBox.hidden')) && (await pressed('#setupDistance')) === 'Other: 4.5 m' && (await text('#setupRange')).startsWith('At 4.5 m this screen'), await pressed('#setupDistance'));
+  await click('#distanceOther');
+  await js(`(() => { distanceInput.value = '7'; })()`);
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await sleep(60);
+  check('setup: Enter in the box uses the distance', (await stored()).settings.distanceM === 7 && (await pressed('#setupDistance')) === 'Other: 7 m');
+  await click('#distanceOther');
+  await home();
+  await go('setup');
+  check('setup: coming back closes the box and keeps the distance', (await js('distanceBox.hidden')) && (await pressed('#setupDistance')) === 'Other: 7 m');
+  await reload();
+  await go('setup');
+  check('setup: Other: 7 m survives a reload', (await pressed('#setupDistance')) === 'Other: 7 m');
+
+  /* Daily test at 6 m and at 4.5 m: the first size and the text */
+  for (const distance of [6, 4.5]) {
+    await setup({ eyes: ['R'], charset: 'letters', distance });
+    await click('#setupStart');
+    await click('#cardStart');
+    const firstShown = await testState(-1);
+    const firstInk = await ink('testCanvas');
+    const size6m60 = distance * 1000 * Math.tan((5 / 60) * Math.PI / 180) * 10 * 132 / 25.4;
+    check('daily ' + distance + ' m: the first size is 6/60 drawn for ' + distance + ' m', firstShown.logmar === 1 && near(firstShown.sizePx, size6m60, 0.01) && near(firstInk.h, size6m60, size6m60 * 0.05 + 2), JSON.stringify([firstShown, firstInk.h]));
+    const atDistance = await playDaily((eye, logmar) => logmar >= 0.2 - 1e-9);
+    report = await value('#summaryText');
+    check('daily ' + distance + ' m: result and text name the distance', atDistance.screen === 'summary' && (await text('#summaryCards .value')) === '6/9.5' && report.includes('Distance: ' + distance + ' m.') && (await text('#summaryWhen')).includes(', ' + distance + ' m,'), await text('#summaryWhen'));
+    await click('#summaryDone');
+  }
+  await go('free');
+  check('free: records the distance of the setup', (await text('#freeSetup')).startsWith('Recorded as 4.5 m,'), await text('#freeSetup'));
+  await fresh();
 
   /* Daily test: letters, both eyes one after the other */
   await setup({ eyes: ['R', 'L'], charset: 'letters', distance: 3 });

@@ -13,12 +13,19 @@ export const END = '-----END EYETEST DATA-----';
 
 const EYES = ['R', 'L', 'B'];
 const CHARSETS = ['letters', 'numbers', 'e'];
-const DISTANCES = [1, 2, 3];
+// Distance of the daily test: 1 to 10 m in steps of half a metre
+export const DISTANCE_MIN = 1;
+export const DISTANCE_MAX = 10;
 const SOURCES = ['default', 'ipad', 'mini', 'card'];
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/;
 const GLYPH = /^[A-Za-z0-9]{1,12}$/;
 const COLOUR = /^#[0-9a-f]{6}$/i;
+
+export function isDistance(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= DISTANCE_MIN && value <= DISTANCE_MAX &&
+    Number.isInteger(value * 2);
+}
 
 export function defaults() {
   return {
@@ -61,7 +68,7 @@ export function sanitizeSettings(raw) {
   const eyes = Array.isArray(raw.eyes) ? EYES.filter((eye) => raw.eyes.includes(eye)) : [];
   return {
     childName: typeof raw.childName === 'string' ? raw.childName.trim().slice(0, 40) : '',
-    distanceM: DISTANCES.includes(raw.distanceM) ? raw.distanceM : base.distanceM,
+    distanceM: isDistance(raw.distanceM) ? raw.distanceM : base.distanceM,
     glasses: typeof raw.glasses === 'boolean' ? raw.glasses : base.glasses,
     eyes: eyes.length ? eyes : base.eyes,
     charset: CHARSETS.includes(raw.charset) ? raw.charset : base.charset,
